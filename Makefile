@@ -113,7 +113,7 @@ download-ce1-model: ## Download the pinned CE1 OSS model snapshot for Compose
 build-docker: download-ce1-model
 	$(MAKE) IMAGE_TAG=$(if $(filter file,$(origin IMAGE_TAG)),local,$(IMAGE_TAG)) \
 		build-python-base build-cosmos-embed-oss-pytorch \
-		build-visual-search
+		build-visual-search build-visual-search-ui
 	@echo "$(BLUE)Building all Docker images...$(NC)"
 	@echo "$(YELLOW)Note: Dependencies will be installed in containers using frozen lock files$(NC)"
 	@echo "$(GREEN)Docker images built successfully.$(NC)"
@@ -129,6 +129,10 @@ build-visual-search: build-python-base
 build-cosmos-embed-oss-pytorch: build-python-base ## Build PyTorch-capable CE1 OSS service image
 	@echo "$(BLUE)Building Cosmos-Embed OSS PyTorch service image...$(NC)"
 	DOCKER_BUILDKIT=$(DOCKER_BUILDKIT) docker build --build-arg PYTHON_BASE_IMAGE="$(PYTHON_BASE_IMAGE)" -f docker/services/cosmos-embed-oss-pytorch.Dockerfile -t cvds-cosmos-embed-oss-pytorch:$(IMAGE_TAG) .
+
+build-visual-search-ui: ## Build the React Web UI image (reimplementation of v1.0.0 UI)
+	@echo "$(BLUE)Building React Web UI image...$(NC)"
+	DOCKER_BUILDKIT=$(DOCKER_BUILDKIT) docker build --build-arg NPM_REGISTRY="$(NPM_REGISTRY)" -f docker/services/visual-search-ui/Dockerfile -t visual-search-ui:local .
 
 build-host-setup:
 	@echo "$(BLUE)Building host setup container...$(NC)"

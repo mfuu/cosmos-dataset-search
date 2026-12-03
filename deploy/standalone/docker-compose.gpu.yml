@@ -1,0 +1,24 @@
+services:
+  cosmos-embed:
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - COSMOS_EMBED_DEVICE=cuda:0
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - HF_HOME=/home/appuser/.cache/huggingface
+      - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+      - HUGGINGFACE_HUB_CACHE=
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+  milvus:
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - CUDA_VISIBLE_DEVICES=0
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []

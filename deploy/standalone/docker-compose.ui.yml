@@ -1,0 +1,35 @@
+# CDS React Web UI
+#
+# Both URL variables are OPTIONAL. By default the browser calls the UI's own
+# origin (/api/...), and this container's nginx forwards to visual-search:8888
+# server-side. Use this when the UI and backend share one Compose host.
+#
+# Override only when the API must be reached at a different browser-visible
+# address (for example a standalone backend or a host-level reverse proxy).
+# CDS_API_URL / CDS_CDN_URL are consumed by JavaScript in the browser, not by
+# the container: use an address as seen from the browser, never Docker DNS
+# names such as visual-search or localstack. CDS_SITE_TITLE is injected as a
+# browser global and into <title> at container start.
+
+services:
+  visual-search-ui:
+    image: ${VISUAL_SEARCH_UI_IMAGE:-visual-search-ui:local}
+    container_name: visual-search-ui
+    # Never contact a registry on an offline host; use the locally loaded image.
+    pull_policy: if_not_present
+    environment:
+      # Empty = same-origin /api proxy (recommended for a single server).
+      CDS_API_URL: ${CDS_API_URL:-}
+      # Currently unused by the UI (kept for compatibility); media URLs come
+      # from backend presigned URLs. Safe to leave empty.
+      CDS_CDN_URL: ${CDS_CDN_URL:-}
+      # Optional: overrides the browser tab title and the header text.
+      # Empty keeps the built-in "Dataset Search".
+      CDS_SITE_TITLE: ${CDS_SITE_TITLE:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      visual-search:
+        condition: service_started
+    networks:
+      - cvds

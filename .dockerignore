@@ -1,0 +1,16 @@
+# frontend
+**/node_modules/
+**/dist/
+**/tsconfig.tsbuildinfo
+
+# Git files
+.git
+
+# Python files
+**/__pycache__
+**/*.pyc
+.venv
+
+# OS Files
+.DS_Store
+**/.DS_Store

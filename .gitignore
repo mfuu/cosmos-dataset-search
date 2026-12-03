@@ -68,9 +68,6 @@ bin/
 ehthumbs.db
 Thumbs.db
 
-# Docker
-.dockerignore
-
 # Logs
 *.log
 logs/
@@ -125,3 +122,6 @@ cvs-rendered.yaml
 *.crt
 *.key
 *.pem
+
+# TypeScript build info
+*.tsbuildinfo

@@ -63,7 +63,7 @@ fi
 
 # Get ingress hostname
 VS_API=$($KUBECTL_CMD get ingress simple-ingress -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
-echo "Deployment URL: https://$VS_API/cosmos-dataset-search"
+echo "Deployment URL: https://$VS_API/dataset-search"
 
 # Create Kubernetes secret with AWS credentials
 SECRETS_NAME="${CUSTOM_S3_BUCKET_NAME}-secrets-videos"
