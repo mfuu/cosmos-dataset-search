@@ -23,7 +23,8 @@ services:
 
   validate-env:
     image: bash
-    pull_policy: always
+    # Offline hosts must never force a registry pull for this helper image.
+    pull_policy: if_not_present
     working_dir: /workspace
     volumes:
       - ./:/workspace
@@ -304,6 +305,8 @@ services:
     volumes:
       - "${DATA_DIR}/:/data:ro"
       - ./localstack/init:/etc/localstack/init/ready.d:ro
+      # Snapshot state survives `down`/`up`; LocalStack docs require this path.
+      - localstack_data:/var/lib/localstack
     networks:
       - cvds
     environment:
@@ -313,6 +316,11 @@ services:
       - AWS_ENDPOINT_URL=http://localstack:4566
       - EXTRA_CORS_ALLOWED_HEADERS=content-type,x-amz-date,authorization,x-api-key,x-amz-security-token,x-amz-user-agent
       - BUCKET_NAME=cosmos-test-bucket
+      # Enable snapshot-based persistence. S3 is persisted by default.
+      - PERSISTENCE=1
+      # Save immediately on each modifying call, so a hard stop (docker down
+      # without graceful shutdown) does not lose the last few seconds.
+      - SNAPSHOT_SAVE_STRATEGY=ON_REQUEST
     healthcheck:
       test: ["CMD-SHELL", "awslocal s3 ls >/dev/null 2>&1 || aws --endpoint-url=http://localhost:4566 s3 ls >/dev/null 2>&1"]
       interval: 10s
@@ -330,6 +338,7 @@ volumes:
   milvus_data:
   etcd_data:
   ce1-oss-hf-cache:
+  localstack_data:
 
 # ================================================
 # Networks

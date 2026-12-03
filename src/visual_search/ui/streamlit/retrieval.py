@@ -42,7 +42,16 @@ import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
-from streamlit.web.server.websocket_headers import _get_websocket_headers
+
+# The supported version is Streamlit 1.56.0 (pinned in streamlit-ui.Dockerfile),
+# where this private API exists. The fallback below only guards against an
+# accidental upgrade to >=1.57.0, where it was removed; cookies are unused in
+# this unauthenticated standalone setup, so returning {} is harmless.
+try:
+    from streamlit.web.server.websocket_headers import _get_websocket_headers
+except ImportError:  # Streamlit >= 1.57.0
+    def _get_websocket_headers():  # type: ignore[misc]
+        return {}
 
 from src.visual_search.common.models import (
     Collection,
@@ -113,17 +122,18 @@ def get_auth_token(session_id: str) -> Optional[str]:
 
 
 def is_url(maybe_url: str) -> bool:
-    """Check if string is a valid URL."""
-    regex = re.compile(
-        r"^(?:http|ftp)s?://"  # http:// or https://
-        r"(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+(?:[A-Z]{2,6}\.?|[A-Z0-9-]{2,}\.?)|"  # domain...
-        r"localhost|"  # localhost...
-        r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"  # ...or ip
-        r"(?::\d+)?"  # optional port
-        r"(?:/?|[/?]\S+)$",
-        re.IGNORECASE,
-    )
-    return re.match(regex, maybe_url) is not None
+    """Check if string is a valid URL.
+
+    ``urlparse`` is used instead of a hand-written regex so that dotless Docker
+    hostnames such as ``localstack`` are accepted -- the old regex only matched
+    dotted domains, ``localhost`` or a literal IP, which caused presigned S3
+    URLs like ``http://localstack:4566/...`` to be mistaken for local paths.
+    """
+    try:
+        parsed = urlparse(maybe_url)
+    except Exception:
+        return False
+    return parsed.scheme in ("http", "https", "ftp") and bool(parsed.netloc)
 
 
 @st.cache_data(max_entries=int(os.getenv("MAX_CACHED_ENTRIES", 1000)))
