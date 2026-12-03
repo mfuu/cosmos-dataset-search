@@ -1,0 +1,68 @@
+import * as React from 'react';
+import { Info } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export const Input = React.forwardRef<
+  HTMLInputElement,
+  React.InputHTMLAttributes<HTMLInputElement>
+>(({ className, ...props }, ref) => (
+  <input
+    ref={ref}
+    className={cn(
+      'h-9 w-full rounded-md border border-line-strong bg-surface-input px-3 py-2 text-sm text-ink',
+      'placeholder:text-placeholder focus:border-brand/70 focus:outline-none',
+      className,
+    )}
+    {...props}
+  />
+));
+Input.displayName = 'Input';
+
+export const Textarea = React.forwardRef<
+  HTMLTextAreaElement,
+  React.TextareaHTMLAttributes<HTMLTextAreaElement>
+>(({ className, ...props }, ref) => (
+  <textarea
+    ref={ref}
+    className={cn(
+      'w-full resize-y rounded-md border border-line-strong bg-surface-input px-3 py-2.5 text-sm leading-relaxed text-ink',
+      'placeholder:text-placeholder focus:border-brand/70 focus:outline-none',
+      className,
+    )}
+    {...props}
+  />
+));
+Textarea.displayName = 'Textarea';
+
+export function Field({
+  label,
+  hint,
+  hintEnd = false,
+  className,
+  children,
+}: {
+  label: React.ReactNode;
+  hint?: string;
+  hintEnd?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={className}>
+      <div
+        className={cn(
+          'mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink',
+          hintEnd && 'justify-between',
+        )}
+      >
+        <label className="flex items-center gap-1.5">{label}</label>
+        {hint && (
+          <span title={hint} className="inline-flex text-muted">
+            <Info className="h-3.5 w-3.5" />
+          </span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}

@@ -1,0 +1,57 @@
+export type QueryMode = 'text' | 'video' | 'embedding';
+
+export interface Pipeline {
+  id: string;
+  enabled: boolean;
+  missing: string[];
+  config?: Record<string, unknown> | null;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  pipeline: string;
+  created_at: string;
+  tags?: Record<string, unknown> | null;
+  cameras?: string | null;
+}
+
+export interface CollectionInfo {
+  collection: Collection;
+  total_documents_count: number;
+}
+
+export interface RetrievedDocument {
+  id: string;
+  collection_id: string;
+  asset_url: string | null;
+  content: string;
+  score: number | null;
+  mime_type: string;
+  metadata: Record<string, unknown> | null;
+  embedding: number[] | null;
+}
+
+export type Feedback = boolean | undefined;
+export type FeedbackMap = Record<string, Feedback>;
+
+export interface SearchPayload {
+  query: Record<string, unknown>;
+  top_k: number;
+  reconstruct?: boolean;
+  search_params?: Record<string, unknown>;
+  filters?: Record<string, unknown>;
+  generate_asset_url?: boolean;
+  clf?: Record<string, unknown>;
+}
+
+export type SearchRefinementMode = 'linear_probe' | 'linear_classifier';
+
+export interface SearchRefinementRequest {
+  model_type?: SearchRefinementMode;
+  grounding_queries: Array<Record<string, unknown>>;
+  labels: Array<{
+    collection_name: string;
+    labelled_documents: Record<string, boolean>;
+  }>;
+}
