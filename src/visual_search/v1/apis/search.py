@@ -13,27 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import base64
 import os
 import re
-from builtins import anext
-from typing import Dict, Final, List, Optional
+from typing import Any, Dict, List
 
-import boto3
-import kubernetes
 import requests
-from botocore.client import BaseClient
-from botocore.config import Config
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, HTTPException
+
 from haystack import Document as HaystackDocument
 from haystack import Pipeline
-from kubernetes.client.rest import ApiException
-from pydantic import BaseModel
-
-from src.visual_search.common.exceptions import SecretsNotFoundError
-from src.visual_search.v1.apis.nvcf_file_based_secrets_manager import (
-    NVCFFileBasedSecretsManager,
-)
 
 from ...common.apis.collections import GetCollectionModel, GetPipeline, pipeline_handler
 from ...common.db_models import list_collections
@@ -45,35 +33,60 @@ from ...common.models import (
     RetrievedDocument,
     SearchRequest,
     SearchResponse,
+    WeightedTextQuery,
 )
-from ...common.pipelines import EnabledPipeline, run_query_pipeline
+from ...common.pipelines import (
+    EnabledPipeline,
+    run_query_pipeline,
+    run_weighted_query_pipeline,
+)
 from ...logger import logger
 from .document_indexing import create_safe_name
-from .k8s_secrets import get_k8s_secret
+from .query_processing import process_query
+from .s3_utils import get_custom_aws_credentials, get_presigned_url
 
 router = APIRouter()
 
-PRESIGNED_TIMEOUT: Final[int] = 3600
 
-
-def create_s3_client(
-    config: Config, credentials: Optional[Dict[str, str]]
-) -> BaseClient:
-    """Get s3 client based on environment variables."""
-    if credentials is not None:
-        kwargs = {
-            "aws_access_key_id": credentials.get("aws_access_key_id", ""),
-            "aws_secret_access_key": credentials.get("aws_secret_access_key", ""),
-            "region_name": credentials.get("aws_region"),
-            "config": config,
-        }
-
-        endpoint = credentials.get("endpoint_url")
-        if endpoint:  # add only when truthy
-            kwargs["endpoint_url"] = endpoint
-
-        return boto3.client("s3", **kwargs)
-    return boto3.client("s3", config=config)
+def _run_candidates(
+    query_pipeline: Pipeline,
+    query_pipeline_inputs: Any,
+    query: Any,
+    *,
+    index_name: str,
+    search_params: Dict[str, Any],
+    filters: Any,
+    top_k: int,
+    reconstruct: bool,
+    clf: Any,
+) -> List[HaystackDocument]:
+    """Run one retrieval branch against a given Milvus collection."""
+    is_weighted_batch = isinstance(query, list) and all(
+        isinstance(q, WeightedTextQuery) for q in query
+    )
+    if is_weighted_batch:
+        return run_weighted_query_pipeline(
+            query_pipeline,
+            query_pipeline_inputs,
+            queries=query,
+            index_name=index_name,
+            search_params=search_params,
+            filters=filters,
+            top_k=top_k,
+            reconstruct=reconstruct,
+            clf=clf,
+        )
+    return run_query_pipeline(
+        query_pipeline,
+        query_pipeline_inputs,
+        query=query,
+        index_name=index_name,
+        search_params=search_params,
+        filters=filters,
+        top_k=top_k,
+        reconstruct=reconstruct,
+        clf=clf,
+    )
 
 
 def _create_cdn_asset(collection, doc, media_cdn_route):
@@ -101,75 +114,6 @@ def _create_cdn_asset(collection, doc, media_cdn_route):
             response = requests.post(cdn_route, json=request_json)
             presigned_url = response.json()
     return presigned_url
-
-
-class PresignedUrl(BaseModel):
-    presigned_url: str
-
-
-def bucket_and_key(s3_url: str) -> Dict[str, str]:
-    """Extract bucket and key from s3 url."""
-    if not s3_url.startswith("s3://"):
-        raise HTTPException(
-            status_code=400, detail="The s3_url must start with 's3://'"
-        )
-    bucket, key = s3_url[5:].split("/", 1)
-    return {"Bucket": bucket, "Key": key}
-
-
-async def get_custom_aws_credentials(storage_secrets: str) -> Dict[str, str]:
-    """Get decrypted secrets from either NVCF or Kubernetes based on the configuration and secret name."""
-
-    use_nvcf_assets_creds = os.environ.get("NGC_SECRETS_FILE_PATH")
-
-    if use_nvcf_assets_creds:
-        # Use the NVCFFileBasedSecretsManager
-        nvcf_manager = NVCFFileBasedSecretsManager()
-        secret_data = nvcf_manager.get_secrets()
-        if secret_data is None:
-            raise SecretsNotFoundError("Secrets not found!")
-        return secret_data
-    else:
-        # Use the new module to get the secret
-        try:
-            secret_data = get_k8s_secret(storage_secrets, namespace="default")
-            return secret_data
-        except Exception as e:
-            # Raise a more informative exception with additional debugging data
-            raise type(e)(
-                f"Failed to retrieve Kubernetes secret '{storage_secrets}' in namespace 'default'. "
-                f"Error: {str(e)}"
-            )
-
-
-async def get_presigned_url(
-    s3_url: str, credentials: Dict[str, str] = None
-) -> PresignedUrl:
-    """Get presigned URL for s3 URL."""
-
-    params = bucket_and_key(s3_url)
-    if credentials is None:
-        aws_region_name = os.getenv("AWS_REGION", None)
-    else:
-        aws_region_name = credentials["aws_region"]
-
-    config_to_fix_url_403 = Config(
-        region_name=aws_region_name,
-        signature_version="s3v4",
-        retries={
-            "max_attempts": 10,
-            # 'mode': 'standard'
-        },
-        s3={"addressing_style": "path"},
-    )
-    s3_client = create_s3_client(config_to_fix_url_403, credentials)
-    try:
-        presigned_url = s3_client.generate_presigned_url(
-            "get_object", Params=params, ExpiresIn=PRESIGNED_TIMEOUT
-        )
-        return PresignedUrl(presigned_url=presigned_url)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post(
@@ -203,10 +147,12 @@ async def search(
     query_pipeline_inputs = pipeline.query_pipeline_inputs
 
     index_name = create_safe_name(collection.id)
-    retrieved_documents: List[HaystackDocument] = run_query_pipeline(
+    resolved_queries = await process_query(search_post_request.query, collection, query_pipeline)
+
+    retrieved_documents: List[HaystackDocument] = _run_candidates(
         query_pipeline,
         query_pipeline_inputs,
-        query=search_post_request.query,
+        query=resolved_queries,
         index_name=index_name,
         search_params=search_post_request.search_params,
         filters=search_post_request.filters,

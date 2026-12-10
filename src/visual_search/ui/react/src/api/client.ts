@@ -14,8 +14,8 @@ export class ApiError extends Error {
 async function describeError(response: Response): Promise<string> {
   try {
     const body = await response.json();
-    const detail: unknown = body?.detail ?? body;
-    return typeof detail === 'string' ? detail : JSON.stringify(detail);
+    const detail = body?.detail ?? body;
+    return typeof detail === 'string' ? detail : detail.msg;
   } catch {
     return (await response.text().catch(() => '')) || response.statusText;
   }

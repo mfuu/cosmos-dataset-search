@@ -38,7 +38,7 @@ from haystack.tracing import auto_enable_tracing
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, validator
 from pymilvus.exceptions import MilvusException
 
-from .models import Collection, Pipeline, QueryType
+from .models import Collection, Pipeline, QueryType, WeightedTextQuery
 
 if os.getenv("TRACE_HAYSTACK", "true") == "true":
     auto_enable_tracing()
@@ -455,6 +455,67 @@ def run_query_pipeline(
                 documents = pipeline_output[component_name][socket_name]
 
     return documents
+
+
+def run_weighted_query_pipeline(
+    query_pipeline: HaystackPipeline,
+    query_pipeline_inputs: QueryPipelineInputs,
+    *,
+    queries: List[WeightedTextQuery],
+    index_name: str,
+    search_params: Dict[str, Any],
+    filters: Union[str, Dict[str, Any]],
+    top_k: int,
+    reconstruct: bool,
+    clf: Optional[Dict[str, Any]],
+) -> List[HaystackDocument]:
+    """Run one pipeline query per weighted query and merge the results.
+
+    A document appearing in several queries accumulates ``score * query.weight``
+    for each of them, so queries that agree are ranked above ones that disagree.
+    """
+    documents_by_id: Dict[str, HaystackDocument] = {}
+    scores_by_id: DefaultDict[str, float] = defaultdict(float)
+
+    for query in queries:
+        per_query_documents: Dict[str, HaystackDocument] = {}
+        per_query_scores: Dict[str, float] = {}
+        for document in run_query_pipeline(
+            query_pipeline,
+            query_pipeline_inputs,
+            query=query,
+            index_name=index_name,
+            search_params=search_params,
+            filters=filters,
+            top_k=top_k,
+            reconstruct=reconstruct,
+            clf=clf,
+        ):
+            if document.score is None:
+                continue
+            try:
+                score = float(document.score)
+            except (TypeError, ValueError):
+                continue
+            if document.id not in per_query_documents or score > per_query_scores[document.id]:
+                per_query_documents[document.id] = document
+                per_query_scores[document.id] = score
+
+        for document_id, score in per_query_scores.items():
+            if document_id not in documents_by_id:
+                documents_by_id[document_id] = deepcopy(per_query_documents[document_id])
+            scores_by_id[document_id] += score * query.weight
+
+    merged = list(documents_by_id.values())
+    for document in merged:
+        document.score = scores_by_id[document.id]
+    merged.sort(
+        key=lambda document: (
+            document.score if document.score is not None else float("-inf")
+        ),
+        reverse=True,
+    )
+    return merged[:top_k]
 
 
 def run_linear_probe_pipeline(

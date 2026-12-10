@@ -572,7 +572,7 @@ async def test_get_custom_aws_credentials_nvcf_success(monkeypatch):
             }
 
     monkeypatch.setattr(
-        "src.visual_search.v1.apis.search.NVCFFileBasedSecretsManager", MockNVCFManager
+        "src.visual_search.v1.apis.s3_utils.NVCFFileBasedSecretsManager", MockNVCFManager
     )
     # Call the function
     secrets = await get_custom_aws_credentials("test-secret")
@@ -595,7 +595,7 @@ async def test_get_custom_aws_credentials_nvcf_not_found(monkeypatch):
             return None
 
     monkeypatch.setattr(
-        "src.visual_search.v1.apis.search.NVCFFileBasedSecretsManager", MockNVCFManager
+        "src.visual_search.v1.apis.s3_utils.NVCFFileBasedSecretsManager", MockNVCFManager
     )
 
     # Call the function and assert it raises SecretsNotFoundError

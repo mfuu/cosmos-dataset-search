@@ -395,6 +395,9 @@ class TextQuery(BaseModel):
 
     text: str = Field(description="The actual text to be tokenised and embedded.")
 
+    class Config:
+        extra = "forbid"
+
     @validator("text")
     def text_not_empty(cls: "TextQuery", v: str) -> str:
         if not v:
@@ -402,12 +405,25 @@ class TextQuery(BaseModel):
         return v
 
 
+class WeightedTextQuery(TextQuery):
+    """A text query with a relative weight.
+
+    Inherits ``TextQuery`` so every query router that accepts text queries also
+    accepts weighted ones. Send a list of these to ``run_weighted_query_pipeline``
+    to retrieve once per query and merge results by ``weight``.
+    """
+
+    weight: float = Field(default=1.0, gt=0, description="Relative result weight.")
+
+
 class VideoQuery(BaseModel):
     """Video input query."""
 
     video: str = Field(
         description="Video input as either: 1) base64 data URI (data:video/<format>;base64,<data>), "
-        "2) presigned URL data URI (data:video/<format>;presigned_url,<url>), or 3) raw presigned URL string."
+        "2) presigned URL data URI (data:video/<format>;presigned_url,<url>), "
+        "3) raw presigned URL string, or 4) an indexed document reference "
+        "(cdsdoc://<source_id> or cdsdoc://<filename>)."
     )
 
     @validator("video")
@@ -524,6 +540,7 @@ class EmbeddingQuery(BaseModel):
 
 QueryType = Union[
     TextQuery,
+    WeightedTextQuery,
     VideoQuery,
     EpisodeQuery,
     SessionSegmentQuery,
@@ -532,6 +549,7 @@ QueryType = Union[
     List[
         Union[
             TextQuery,
+            WeightedTextQuery,
             VideoQuery,
             EpisodeQuery,
             SessionSegmentQuery,
@@ -546,7 +564,7 @@ class SearchRequest(BaseModel):
     """A request to search for documents in a collection."""
 
     query: QueryType = Field(
-        description="Either a `TextQuery` or `VideoQuery` or `EmbeddingQuery` or a batch of these."
+        description="Either a `TextQuery` or `WeightedTextQuery` or `VideoQuery` or `EmbeddingQuery` or a batch of these."
     )
     top_k: int = Field(
         default=10,
@@ -643,7 +661,7 @@ class RetrievalQuery(BaseModel):
         description="Unique names of collections to be queried."
     )
     query: QueryType = Field(
-        description="Either a `TextQuery` or `VideoQuery` or `EmbeddingQuery` or a batch of these."
+        description="Either a `TextQuery` or `WeightedTextQuery` or `VideoQuery` or `EmbeddingQuery` or a batch of these."
     )
     params: Union[TopKSearch, RadiusSearch] = Field(
         description="Either `TopKSearch` or `RadiusSearch`."

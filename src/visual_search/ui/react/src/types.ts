@@ -1,4 +1,4 @@
-export type QueryMode = 'text' | 'video' | 'embedding';
+export type QueryMode = 'text' | 'weighted' | 'video' | 'embedding';
 
 export interface Pipeline {
   id: string;
@@ -35,8 +35,15 @@ export interface RetrievedDocument {
 export type Feedback = boolean | undefined;
 export type FeedbackMap = Record<string, Feedback>;
 
+export type WeightedQuery = Record<string, unknown> & {
+  text: string;
+  weight: number;
+};
+
+export type QueryPayload = Record<string, unknown> | Array<Record<string, unknown>>;
+
 export interface SearchPayload {
-  query: Record<string, unknown>;
+  query: QueryPayload;
   top_k: number;
   reconstruct?: boolean;
   search_params?: Record<string, unknown>;

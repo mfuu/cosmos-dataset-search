@@ -5,7 +5,15 @@ export function useFeedback() {
   const [feedback, setFeedback] = useState<FeedbackMap>({});
 
   const setFeedbackFor = useCallback(
-    (id: string, value: Feedback) => setFeedback((prev) => ({ ...prev, [id]: value })),
+    (id: string, value: Feedback) =>
+      setFeedback((prev) => {
+        if (value === undefined) {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        }
+        return { ...prev, [id]: value };
+      }),
     [],
   );
 

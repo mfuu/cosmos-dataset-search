@@ -20,10 +20,18 @@ export function cdnBase(): string {
   return window.CDS_CDN_URL ? stripTrailingSlash(window.CDS_CDN_URL) : '';
 }
 
+export function weightedQueryEnabled(): boolean {
+  const enabled = window.CDS_WEIGHTED_QUERY_ENABLED;
+  if (enabled === true || enabled === 'true') return true;
+  return import.meta.env.DEV;
+}
+
 export function siteTitle(): string {
-  return (
-    window.CDS_SITE_TITLE?.trim() || import.meta.env.VITE_SITE_TITLE?.trim() || i18n.t('app.title')
-  );
+  return window.CDS_SITE_TITLE?.trim() || i18n.t('app.title');
+}
+
+export function siteBrand(): string {
+  return window.CDS_SITE_BRAND?.trim() || i18n.t('app.brand');
 }
 
 export function assetUrl(path: string): string {

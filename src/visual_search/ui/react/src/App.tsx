@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
 import { trainSearchRefinement } from './api/dataset';
 import { siteTitle } from './config';
-import { BrandBar } from './components/BrandBar';
+import { Header } from './components/Header';
 import { QueryPanel } from './components/QueryPanel';
 import { ResultsPanel } from './components/ResultsPanel';
 import { ProbeDialog } from './components/modals/ProbeDialog';
 import { useCatalog } from './hooks/useCatalog';
 import { useFeedback } from './hooks/useFeedback';
 import { buildGroundingQuery, useSearch } from './hooks/useSearch';
-import { downloadQueryEmbedding, embeddingCsv, probeEmbeddingFilename } from './utils/export';
-import type { RetrievedDocument } from './types';
+import { embeddingCsv, probeEmbeddingFilename } from './utils/export';
 import { summarizePipeline } from './utils/pipeline';
+import type { RetrievedDocument } from './types';
 
 export default function App() {
   const { t, i18n } = useTranslation();
   const [error, setError] = useState('');
+
   const showError = useCallback((message: string) => setError(message), []);
   const clearError = useCallback(() => setError(''), []);
 
@@ -95,36 +95,24 @@ export default function App() {
   };
 
   const searchWithResult = async (doc: RetrievedDocument) => {
-    if (!doc.asset_url) {
+    const metadata = doc.metadata;
+    const videoReference = metadata?.source_id ?? metadata?.filename;
+    if (typeof videoReference !== 'string' || !videoReference.trim()) {
       showError(t('errors.noAsset'));
       return;
     }
 
     await search.run(catalog.collectionId, {
       mode: 'video',
-      videoUrl: doc.asset_url,
       videoFile: null,
+      videoQuery: `cdsdoc://${videoReference.trim()}`,
+      previewUrl: doc.asset_url ?? '',
     });
   };
 
-  const { embeddingFile } = search.form;
-  const canDownloadEmbedding = search.form.mode === 'embedding' && Boolean(embeddingFile);
-
   return (
     <div className="app-shell flex flex-col bg-canvas">
-      <BrandBar />
-
-      {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 mx-6 mt-3 shrink-0 rounded-md border border-danger-line bg-danger p-3"
-        >
-          <span className="text-sm text-danger-ink">{error}</span>
-          <button onClick={clearError} className="ml-auto">
-            <X className="w-4 h-4 text-danger-ink"></X>
-          </button>
-        </div>
-      )}
+      <Header />
 
       <div className="layout-main min-h-0 flex-1 overflow-hidden">
         <QueryPanel
@@ -139,7 +127,10 @@ export default function App() {
           form={search.form}
           onFormChange={search.patch}
           busy={search.busy}
-          onRun={() => search.run(catalog.collectionId)}
+          onRun={() => {
+            search.run(catalog.collectionId);
+            clearError();
+          }}
           onReset={() => {
             search.reset();
             feedback.clear();
@@ -149,14 +140,12 @@ export default function App() {
 
         <ResultsPanel
           results={search.results}
+          embeddingFile={search.form.embeddingFile}
           busy={search.busy}
+          error={error}
           feedback={feedback.feedback}
           onFeedback={feedback.setFeedbackFor}
           onClear={feedback.clear}
-          canDownloadEmbedding={canDownloadEmbedding}
-          onDownloadEmbedding={() => {
-            downloadQueryEmbedding(embeddingFile).catch((err) => showError((err as Error).message));
-          }}
           onOpenProbe={() => setProbeOpen(true)}
           onUseWithSearch={(doc) => searchWithResult(doc)}
         />

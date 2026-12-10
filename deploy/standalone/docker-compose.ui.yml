@@ -8,8 +8,8 @@
 # address (for example a standalone backend or a host-level reverse proxy).
 # CDS_API_URL / CDS_CDN_URL are consumed by JavaScript in the browser, not by
 # the container: use an address as seen from the browser, never Docker DNS
-# names such as visual-search or localstack. CDS_SITE_TITLE is injected as a
-# browser global and into <title> at container start.
+# names such as visual-search or localstack. CDS_SITE_TITLE and CDS_SITE_BRAND
+# are injected as browser globals at container start.
 
 services:
   visual-search-ui:
@@ -23,9 +23,14 @@ services:
       # Currently unused by the UI (kept for compatibility); media URLs come
       # from backend presigned URLs. Safe to leave empty.
       CDS_CDN_URL: ${CDS_CDN_URL:-}
-      # Optional: overrides the browser tab title and the header text.
+      # Optional: overrides the browser tab title.
       # Empty keeps the built-in "Dataset Search".
       CDS_SITE_TITLE: ${CDS_SITE_TITLE:-}
+      # Optional: overrides the brand text next to the logo in the header.
+      # Empty keeps the built-in "Dataset Search".
+      CDS_SITE_BRAND: ${CDS_SITE_BRAND:-}
+      # Enable weighted-query (joint search) input mode.
+      CDS_WEIGHTED_QUERY_ENABLED: ${CDS_WEIGHTED_QUERY_ENABLED:-false}
     ports:
       - "8080:8080"
     depends_on:

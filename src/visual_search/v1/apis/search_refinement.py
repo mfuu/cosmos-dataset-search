@@ -18,13 +18,13 @@
 
 from typing import List, Tuple, Union
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 
 from src.haystack.components.milvus.document_store import MilvusDocumentStore
 from src.models.linear_classifier.model import run_linear_classifier_training
 
 from ...common.apis.collections import pipeline_handler
-from ...common.db_models import get_collections, list_collections
+from ...common.db_models import get_collections
 from ...common.models import (
     EmbeddingQuery,
     LinearClassifierResponse,
@@ -35,6 +35,8 @@ from ...common.models import (
 from ...common.pipelines import get_document_stores, run_linear_probe_pipeline
 from ...logger import logger
 from .document_indexing import create_safe_name
+from .query_processing import process_query
+
 router = APIRouter()
 
 
@@ -179,10 +181,15 @@ async def train(
 
     # Pipe data through linear probe pipeline
     if search_refinement_request.model_type == SearchRefinementMode.LINEAR_PROBE:
+        resolved_queries = await process_query(
+            search_refinement_request.grounding_queries,
+            collections[0],
+            pipeline.query_pipeline,
+        )
         learnt_queries = run_linear_probe_pipeline(
             query_pipeline=pipeline.query_pipeline,
             query_pipeline_inputs=pipeline.query_pipeline_inputs,
-            query=search_refinement_request.grounding_queries,
+            query=resolved_queries,
             subgraph_output_names=["query_learner"],
             labelled_embeddings=labelled_embeddings,
             regularization_strength=search_refinement_request.regularization_strength,

@@ -1,23 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Upload, X } from 'lucide-react';
+import { LoaderCircle, Upload, X } from 'lucide-react';
 import { Button } from './ui/button';
+
 import { DetailsPopover } from './popovers/DetailsPopover';
 import { Field, Input, Textarea } from './ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Slider } from './ui/slider';
 import { Video } from './ui/video';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
+import { weightedQueryEnabled } from '@/config';
+import { getFileNameFromUrl } from '@/utils/files';
 import type { SearchForm } from '@/hooks/useSearch';
 import type { Collection, Pipeline, QueryMode } from '@/types';
 
 const TOP_K_TICKS = Array.from({ length: 10 }, (_, i) => (i + 1) * 10);
-
-const MODES: Array<{ value: QueryMode; labelKey: string }> = [
-  { value: 'text', labelKey: 'query.text' },
-  { value: 'video', labelKey: 'query.video' },
-  { value: 'embedding', labelKey: 'query.embedding' },
-];
 
 const METADATA_EXAMPLE = `{
   "field": "camera_type",
@@ -25,13 +22,18 @@ const METADATA_EXAMPLE = `{
   "value": ["Front"]
 }`;
 
-const fileNameFromUrl = (url: string) => {
-  try {
-    const path = new URL(url, window.location.origin).pathname;
-    return decodeURIComponent(path.split('/').pop() || url);
-  } catch {
-    return url;
+const MODES: Array<{ value: QueryMode; labelKey: string }> = [
+  { value: 'weighted', labelKey: 'query.weighted' },
+  { value: 'text', labelKey: 'query.text' },
+  { value: 'video', labelKey: 'query.video' },
+  { value: 'embedding', labelKey: 'query.embedding' },
+];
+
+const getAvailableModes = () => {
+  if (weightedQueryEnabled()) {
+    return MODES;
   }
+  return MODES.filter((mode) => mode.value !== 'weighted');
 };
 
 interface Props {
@@ -104,13 +106,66 @@ function TextQueryInput({ form, onFormChange }: Pick<Props, 'form' | 'onFormChan
       <Textarea
         rows={3}
         maxLength={1000}
-        placeholder={t('query.enterQuery')}
+        placeholder={t('query.textHint')}
         value={form.text}
         onChange={(e) => onFormChange('text', e.target.value)}
         className="resize-none"
       />
-      <div className="mt-2 text-right text-2xs text-muted">{form.text.length}/1000</div>
+      <div className="text-right text-2xs text-muted">{form.text.length}/1000</div>
     </>
+  );
+}
+
+function WeightedQueryInput({ form, onFormChange }: Pick<Props, 'form' | 'onFormChange'>) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm leading-relaxed text-muted">{t('query.weightedHint')}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t('query.scene')}>
+          <Input
+            maxLength={200}
+            placeholder={t('query.scenePlaceholder')}
+            value={form.scene}
+            onChange={(e) => onFormChange('scene', e.target.value)}
+          />
+        </Field>
+        <Field label={t('query.object')}>
+          <Input
+            maxLength={200}
+            placeholder={t('query.objectPlaceholder')}
+            value={form.object}
+            onChange={(e) => onFormChange('object', e.target.value)}
+          />
+        </Field>
+        <Field label={t('query.action')}>
+          <Input
+            maxLength={200}
+            placeholder={t('query.actionPlaceholder')}
+            value={form.action}
+            onChange={(e) => onFormChange('action', e.target.value)}
+          />
+        </Field>
+        <Field label={t('query.activity')}>
+          <Input
+            maxLength={200}
+            placeholder={t('query.activityPlaceholder')}
+            value={form.activity}
+            onChange={(e) => onFormChange('activity', e.target.value)}
+          />
+        </Field>
+      </div>
+      <Field label={t('query.details')}>
+        <Textarea
+          rows={2}
+          maxLength={500}
+          placeholder={t('query.detailsPlaceholder')}
+          value={form.details}
+          onChange={(e) => onFormChange('details', e.target.value)}
+          className="resize-none"
+        />
+      </Field>
+    </div>
   );
 }
 
@@ -132,19 +187,21 @@ function FilePicker({
   const { t } = useTranslation();
   return (
     <div className="flex w-full items-center gap-2.5 rounded-md border border-line-strong bg-surface-input py-2 px-3 text-sm hover:border-line">
-      <span className="flex-1 flex items-center gap-2 overflow-hidden">
+      <span className="flex-1 flex items-center gap-1 overflow-hidden">
         <span className="flex-1 truncate text-muted" title={title}>
           {name ?? t('query.noFile')}
         </span>
 
         {name && onRemove && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={onRemove}
-            className="shrink-0 rounded p-0.5 text-muted hover:bg-brand/10 hover:text-danger-accent"
+            className="rounded p-1 text-muted hover:text-danger-accent"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         )}
       </span>
 
@@ -181,8 +238,8 @@ function VideoQueryInput({ form, onFormChange }: Pick<Props, 'form' | 'onFormCha
     return () => URL.revokeObjectURL(url);
   }, [form.videoFile]);
 
-  const previewSrc = form.videoUrl || objectUrl;
-  const shownName = form.videoUrl ? fileNameFromUrl(form.videoUrl) : form.videoFile?.name;
+  const previewSrc = form.previewUrl || objectUrl;
+  const shownName = form.previewUrl ? getFileNameFromUrl(form.previewUrl) : form.videoFile?.name;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -194,16 +251,18 @@ function VideoQueryInput({ form, onFormChange }: Pick<Props, 'form' | 'onFormCha
       )}
       <FilePicker
         name={shownName}
-        title={form.videoUrl || undefined}
+        title={form.previewUrl || undefined}
         accept="video/*"
         uploadLabel={t('query.uploadVideo')}
         onFileChange={(file) => {
           onFormChange('videoFile', file);
-          onFormChange('videoUrl', '');
+          onFormChange('videoQuery', '');
+          onFormChange('previewUrl', '');
         }}
         onRemove={() => {
           onFormChange('videoFile', null);
-          onFormChange('videoUrl', '');
+          onFormChange('videoQuery', '');
+          onFormChange('previewUrl', '');
         }}
       />
     </div>
@@ -225,6 +284,8 @@ function EmbeddingQueryInput({ form, onFormChange }: Pick<Props, 'form' | 'onFor
 
 function QueryInput({ form, onFormChange }: Pick<Props, 'form' | 'onFormChange'>) {
   switch (form.mode) {
+    case 'weighted':
+      return <WeightedQueryInput form={form} onFormChange={onFormChange} />;
     case 'text':
       return <TextQueryInput form={form} onFormChange={onFormChange} />;
     case 'video':
@@ -252,6 +313,7 @@ export function QueryPanel({
   onReset,
 }: Props) {
   const { t } = useTranslation();
+  const availableModes = getAvailableModes();
 
   return (
     <aside className="sidebar min-h-0 overflow-y-auto border-b border-line-subtle px-6 py-5 sm:border-b-0 sm:border-r">
@@ -300,8 +362,8 @@ export function QueryPanel({
             onValueChange={(v) => onFormChange('mode', v as QueryMode)}
             className="mb-3"
           >
-            <TabsList>
-              {MODES.map(({ value, labelKey }) => (
+            <TabsList className="overflow-auto">
+              {availableModes.map(({ value, labelKey }) => (
                 <TabsTrigger key={value} value={value}>
                   {t(labelKey)}
                 </TabsTrigger>
@@ -342,12 +404,7 @@ export function QueryPanel({
         </div>
       </Field>
 
-      <Field
-        label={t('query.metadataFilters')}
-        hint={t('query.metadataHint')}
-        hintEnd
-        className="mb-4"
-      >
+      <Field label={t('query.metadataFilters')} hint={t('query.metadataHint')} className="mb-4">
         <Textarea
           rows={8}
           value={form.metadataFilter}
@@ -359,13 +416,15 @@ export function QueryPanel({
       <div className="flex items-center justify-end gap-4">
         <Button
           variant="ghost"
+          size="lg"
           onClick={onReset}
-          className="h-10 rounded-lg px-6 text-sm font-bold text-brand hover:bg-brand/10 hover:text-brand"
+          className="rounded-lg font-bold text-brand hover:bg-brand/10 hover:text-brand"
         >
           {t('query.reset')}
         </Button>
-        <Button onClick={onRun} disabled={busy} className="h-10 rounded-lg px-6 text-sm font-bold">
-          {busy ? t('query.running') : t('query.run')}
+        <Button size="lg" onClick={onRun} disabled={busy} className="rounded-lg font-bold">
+          {busy && <LoaderCircle className="size-4 animate-spin" />}
+          {t('query.run')}
         </Button>
       </div>
     </aside>

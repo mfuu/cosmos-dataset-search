@@ -2,6 +2,7 @@ export const en = {
   translation: {
     app: {
       title: 'Dataset Search',
+      brand: 'Dataset Search',
     },
     catalog: {
       input: 'Input',
@@ -15,12 +16,25 @@ export const en = {
     query: {
       type: 'Type of Query',
       typeHint:
-        'Choose how you want to search—by entering text, selecting a video from the search results, or using a custom embedding.',
+        'Choose how you want to search—by entering free text, multi-text, selecting a video from the search results, or using a custom embedding.',
       required: 'Required',
       text: 'Text',
+      weighted: 'Multi-text',
       video: 'Video',
       embedding: 'Embedding',
-      enterQuery: 'Enter your query',
+      textHint: 'Enter your query',
+      weightedHint:
+        'The server will use this information for weighted search. Fill in one or more fields as needed.',
+      scene: 'Scene',
+      scenePlaceholder: 'e.g. city street, office, classroom, beach, stadium',
+      object: 'Object',
+      objectPlaceholder: 'e.g. people, vehicles, animals, furniture, tools, food',
+      action: 'Action',
+      actionPlaceholder: 'e.g. walking, running, driving, cooking, jumping, talking',
+      activity: 'Activity / Task',
+      activityPlaceholder: 'e.g. playing football, teaching a class, cooking a meal, a car race',
+      details: 'Additional details',
+      detailsPlaceholder: 'e.g. colors, appearance, positions, interactions, weather, time of day',
       uploadVideo: 'Upload Video',
       uploadEmbedding: 'Upload Embedding',
       noFile: 'No file selected',
@@ -33,7 +47,6 @@ export const en = {
         'View the available metadata under options "⋮" for each thumbnail to create the appropriate filter.',
       reset: 'Reset',
       run: 'Run',
-      running: 'Running…',
     },
     results: {
       noData: 'No data available',
@@ -80,7 +93,6 @@ export const en = {
       probeEffect:
         'Applying this embedding will refine future search results to better match your preferences.',
       trainApply: 'Train and Apply Embedding',
-      training: 'Training…',
     },
     errors: {
       noAsset: 'This result has no media file to search with',
@@ -88,8 +100,9 @@ export const en = {
       probeFailed: 'Linear probe did not return an embedding',
       noCollection: 'Please select a collection first',
       needText: 'Please enter a query text',
-      needVideo: 'Please select a query video',
-      needEmbedding: 'Please select an embedding file',
+      needWeightedQueries: 'Please fill in at least one query',
+      needVideo: 'Please upload a query video',
+      needEmbedding: 'Please upload query embedding',
       badEmbedding: 'Invalid embedding format: a line of comma-separated numbers or a JSON array',
       fileReadFailed: 'Failed to read file',
       badJsonObject: '{{name}} must be a JSON object',

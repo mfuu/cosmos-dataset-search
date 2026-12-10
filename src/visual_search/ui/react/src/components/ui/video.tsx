@@ -36,7 +36,7 @@ export const Video = React.memo<Props>(({ src, className, onError }) => {
         }}
       />
 
-      {loading && (
+      {loading && !showControls && (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-muted">
           <LoaderCircle className="size-10 animate-spin" />
         </div>

@@ -561,13 +561,29 @@ class CosmosEmbedOSSHandler(BaseHTTPRequestHandler):
             raise RequestBodyError("request body ended before Content-Length bytes")
         return json.loads(payload.decode("utf-8"))
 
+    def _write_response(
+        self,
+        status: HTTPStatus,
+        body: bytes,
+        content_type: str,
+    ) -> None:
+        """Send a response, tolerating clients that disconnect before it is written."""
+
+        try:
+            self.send_response(status.value)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # Health probes and proxies can close the connection while a
+            # response is in flight. There is nothing left to send; mark the
+            # connection as done instead of letting socketserver print a traceback.
+            self.close_connection = True
+
     def _write_json(self, status: HTTPStatus, payload: Mapping[str, Any]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        self.send_response(status.value)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._write_response(status, body, "application/json")
 
     def _write_text(
         self,
@@ -576,12 +592,7 @@ class CosmosEmbedOSSHandler(BaseHTTPRequestHandler):
         *,
         content_type: str,
     ) -> None:
-        body = payload.encode("utf-8")
-        self.send_response(status.value)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._write_response(status, payload.encode("utf-8"), content_type)
 
 
 def _normalize_inputs(raw_input: Any) -> list[str]:

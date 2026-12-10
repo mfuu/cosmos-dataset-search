@@ -23,6 +23,7 @@ import math
 import struct
 import threading
 from collections.abc import Iterator, Sequence
+from http import HTTPStatus
 from unittest import mock
 
 import pytest
@@ -30,7 +31,7 @@ import requests
 
 from src import cosmos_embed_oss as ce1_defaults
 from src.cosmos_embed_oss import backends
-from src.cosmos_embed_oss.server import run_server
+from src.cosmos_embed_oss.server import CosmosEmbedOSSHandler, run_server
 from src.haystack.components.video import cosmos_video_embedder
 
 EMBEDDING_DIMENSION = ce1_defaults.DEFAULT_EMBEDDING_DIMENSION
@@ -403,3 +404,20 @@ def test_request_size_limit_is_enforced(
     assert response.status_code == 413
     assert response.json()["error"]["type"] == "request_too_large"
     assert "request body exceeds maximum 16 bytes" in response.json()["error"]["detail"]
+
+
+@pytest.mark.parametrize("disconnect_error", [BrokenPipeError, ConnectionResetError])
+def test_disconnected_client_is_ignored_when_writing_response(
+    disconnect_error: type[OSError],
+) -> None:
+    handler = object.__new__(CosmosEmbedOSSHandler)
+    handler.send_response = mock.Mock()
+    handler.send_header = mock.Mock()
+    handler.end_headers = mock.Mock()
+    handler.wfile = mock.Mock()
+    handler.wfile.write.side_effect = disconnect_error("client closed the connection")
+    handler.close_connection = False
+
+    handler._write_json(HTTPStatus.OK, {"status": "ready"})
+
+    assert handler.close_connection is True

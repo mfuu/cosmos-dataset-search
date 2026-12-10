@@ -32,7 +32,7 @@ export function DetailsPopover({ title, loadRows }: Props) {
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          className="h-8 shrink-0 gap-1 px-1.5 text-13 font-bold text-brand hover:bg-brand/10 hover:text-brand-hover"
+          className="shrink-0 gap-1 px-1.5 font-bold text-brand hover:bg-brand/10 hover:text-brand-hover"
         >
           <MoreVertical className="h-4 w-4" /> {t('catalog.details')}
         </Button>

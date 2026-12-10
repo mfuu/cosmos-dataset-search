@@ -39,3 +39,12 @@ export function downloadBlob(blob: Blob, filename: string) {
   anchor.click();
   URL.revokeObjectURL(url);
 }
+
+export function getFileNameFromUrl(url: string) {
+  try {
+    const path = new URL(url, window.location.origin).pathname;
+    return decodeURIComponent(path.split('/').pop() || url);
+  } catch {
+    return url;
+  }
+}

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy } from 'lucide-react';
+import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
+import { copyText } from '@/utils/clipboard';
 
 interface Props {
   metadata: Record<string, unknown> | null;
@@ -18,20 +20,40 @@ export function MetadataDialog({ metadata, onClose }: Props) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState<string | null>(null);
 
-  const rows = Object.entries(metadata ?? {}).map(([key, value]) => ({
-    key,
-    label: `meta.${key}`,
-    value: formatValue(value),
-  }));
+  const visibleKeys = new Set(['filename', 'indexed_at', 'source_id', 'source_url']);
+  const rows = Object.entries(metadata ?? {})
+    .filter(([key]) => visibleKeys.has(key))
+    .map(([key, value]) => ({
+      key,
+      label: `meta.${key}`,
+      value: formatValue(value),
+      rawValue: value,
+    }));
 
-  const copy = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
+  const copy = async (id: string, text: string) => {
+    const ok = await copyText(text);
+    if (!ok) return;
     setCopied(id);
     window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 2000);
   };
 
+  // Copied payloads are Milvus filter conditions, matching the format the
+  // metadata-filter input expects.
+  const condition = (row: (typeof rows)[number]) => ({
+    field: row.label,
+    operator: '==',
+    value: row.rawValue,
+  });
+
+  const copyOne = (row: (typeof rows)[number]) => {
+    copy(row.key, JSON.stringify(condition(row), null, 2));
+  };
+
   const copyAll = () => {
-    const payload = Object.fromEntries(rows.map((row) => [row.label, row.value]));
+    const payload = {
+      operator: 'AND',
+      conditions: rows.map(condition),
+    };
     copy('__all__', JSON.stringify(payload, null, 2));
   };
 
@@ -49,26 +71,32 @@ export function MetadataDialog({ metadata, onClose }: Props) {
 
         <div className="my-4 border-t border-line-subtle" />
 
-        <button
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
           onClick={copyAll}
           disabled={!rows.length}
-          className="mb-4 flex items-center gap-2 rounded-md text-13 font-bold text-ink transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/60"
+          className="mb-4 justify-start gap-2 rounded-md font-bold text-ink hover:bg-transparent hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/60"
         >
           <span className="text-brand">{copyIcon('__all__')}</span>
           {copied === '__all__' ? t('results.copied') : t('results.copyAll')}
-        </button>
+        </Button>
 
         <div className="flex max-h-120 flex-col gap-4 overflow-y-auto pr-1">
           {rows.map((row) => (
-            <div className="flex gap-2" key={row.key}>
-              <button
-                onClick={() => copy(row.key, row.value)}
+            <div className="flex items-start gap-2" key={row.key}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => copyOne(row)}
                 title={t('results.copyValue')}
                 aria-label={`${t('results.copyValue')}: ${row.label}`}
-                className="mt-0.5 shrink-0 self-start text-muted transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline-none"
+                className="mt-0.5 rounded-sm p-0 text-muted hover:bg-transparent hover:text-ink focus-visible:text-ink focus-visible:outline-none"
               >
                 {copyIcon(row.key)}
-              </button>
+              </Button>
               <span className="w-40 shrink-0 break-all text-sm text-ink">{row.label}</span>
               <span className="min-w-0 flex-1 break-all text-sm leading-relaxed text-ink-dim">
                 {row.value}

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Search } from 'lucide-react';
+import { LoaderCircle, Search } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 
@@ -27,18 +27,17 @@ export function ProbeDialog({ pending = false, onTrain, onClose }: Props) {
             variant="ghost"
             onClick={onClose}
             disabled={pending}
-            className="h-10 px-4 text-sm font-bold text-ink"
+            className="font-bold text-ink"
           >
             {t('dialogs.cancel')}
           </Button>
-          <Button
-            onClick={onTrain}
-            disabled={pending}
-            autoFocus
-            className="h-10 gap-2 px-5 text-sm font-bold"
-          >
-            <Search className="h-4 w-4" />
-            {pending ? t('dialogs.training') : t('dialogs.trainApply')}
+          <Button onClick={onTrain} disabled={pending} autoFocus className="gap-2 font-bold">
+            {pending ? (
+              <LoaderCircle className="size-4 animate-spin" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
+            {t('dialogs.trainApply')}
           </Button>
         </div>
       </DialogContent>

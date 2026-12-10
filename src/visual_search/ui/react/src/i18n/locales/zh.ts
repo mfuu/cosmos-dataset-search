@@ -4,6 +4,7 @@ export const zh: Resources = {
   translation: {
     app: {
       title: '数据集检索',
+      brand: 'Dataset Search',
     },
     catalog: {
       input: '输入',
@@ -16,12 +17,25 @@ export const zh: Resources = {
     },
     query: {
       type: '查询类型',
-      typeHint: '选择检索方式：输入文本、从检索结果中选择视频，或使用自定义向量进行检索。',
+      typeHint:
+        '选择检索方式：输入自由文本、结构化文本、从检索结果中选择视频，或使用自定义向量进行检索。',
       required: '必填',
       text: '文本',
+      weighted: '多文本',
       video: '视频',
       embedding: '向量',
-      enterQuery: '输入查询内容',
+      textHint: '输入查询内容',
+      weightedHint: '系统会根据这些信息进行加权检索；支持填写一个或多个字段。',
+      scene: '场景',
+      scenePlaceholder: '视频发生的场景或环境',
+      object: '物体',
+      objectPlaceholder: '视频中出现的人物、物体或生物',
+      action: '动作',
+      actionPlaceholder: '人物、动物或物体正在进行的动作',
+      activity: '活动 / 任务',
+      activityPlaceholder: '视频中发生的活动、事件或任务',
+      details: '补充细节',
+      detailsPlaceholder: '其他有助于识别视频的细节',
       uploadVideo: '上传视频',
       uploadEmbedding: '上传向量',
       noFile: '未选择文件',
@@ -33,7 +47,6 @@ export const zh: Resources = {
         '点击每个缩略图上的“⋮”选项，查看可用的元数据，并据此创建相应的筛选条件。',
       reset: '重置',
       run: '检索',
-      running: '检索中…',
     },
     results: {
       noData: '暂无数据',
@@ -77,7 +90,6 @@ export const zh: Resources = {
       probeApply: '此向量创建后，将自动应用到查询设置中的向量区域。',
       probeEffect: '应用此向量后，后续搜索结果将得到优化，从而更好地匹配你的偏好。',
       trainApply: '训练并应用向量',
-      training: '训练中…',
     },
     errors: {
       noAsset: '此搜索结果不包含可用于搜索的媒体文件',
@@ -85,8 +97,9 @@ export const zh: Resources = {
       probeFailed: '线性探针未能生成向量',
       noCollection: '请先选择一个集合',
       needText: '请输入查询文本',
-      needVideo: '请选择查询视频',
-      needEmbedding: '请选择向量文件',
+      needWeightedQueries: '请至少填写一个查询字段',
+      needVideo: '请上传查询视频',
+      needEmbedding: '请上传查询向量',
       badEmbedding: '向量格式无效：请使用逗号分隔的数字行或 JSON 数组',
       fileReadFailed: '文件读取失败',
       badJsonObject: '{{name}} 必须是一个 JSON 对象',

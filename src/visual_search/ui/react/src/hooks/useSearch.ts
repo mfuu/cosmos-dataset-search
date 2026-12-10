@@ -2,23 +2,42 @@ import { useCallback, useState } from 'react';
 import i18n from '@/i18n';
 import { searchCollection } from '@/api/dataset';
 import { readAsDataURI, readEmbedding } from '@/utils/files';
-import type { QueryMode, RetrievedDocument, SearchPayload } from '@/types';
+import { weightedQueryEnabled } from '@/config';
+import type {
+  QueryMode,
+  QueryPayload,
+  RetrievedDocument,
+  SearchPayload,
+  WeightedQuery,
+} from '@/types';
 
 export interface SearchForm {
   mode: QueryMode;
   text: string;
+  scene: string;
+  object: string;
+  action: string;
+  activity: string;
+  details: string;
   videoFile: File | null;
-  videoUrl: string;
+  videoQuery: string;
+  previewUrl: string;
   embeddingFile: File | null;
   topK: number;
   metadataFilter: string;
 }
 
 const initialForm: SearchForm = {
-  mode: 'text',
+  mode: weightedQueryEnabled() ? 'weighted' : 'text',
   text: '',
+  scene: '',
+  object: '',
+  action: '',
+  activity: '',
+  details: '',
   videoFile: null,
-  videoUrl: '',
+  videoQuery: '',
+  previewUrl: '',
   embeddingFile: null,
   topK: 20,
   metadataFilter: '',
@@ -33,14 +52,39 @@ function parseJsonObject(value: string, label: string): Record<string, unknown> 
   return parsed as Record<string, unknown>;
 }
 
-async function buildQuery(form: SearchForm): Promise<Record<string, unknown>> {
+function buildWeightedQueries(form: SearchForm): WeightedQuery[] {
+  const fields = [
+    [form.scene, 1],
+    [form.object, 1],
+    [form.action, 1],
+    [form.activity, 1],
+    [form.details, 1],
+  ] as const;
+
+  const queries: WeightedQuery[] = [];
+  for (const [value, weight] of fields) {
+    const text = value.trim();
+    if (text) queries.push({ text, weight });
+  }
+
+  if (!queries.length) {
+    throw new Error(i18n.t('errors.needWeightedQueries'));
+  }
+
+  return queries;
+}
+
+async function buildQuery(form: SearchForm): Promise<QueryPayload> {
   switch (form.mode) {
+    case 'weighted': {
+      return buildWeightedQueries(form);
+    }
     case 'text': {
       if (!form.text.trim()) throw new Error(i18n.t('errors.needText'));
       return { text: form.text.trim() };
     }
     case 'video': {
-      if (form.videoUrl.trim()) return { video: form.videoUrl.trim() };
+      if (form.videoQuery.trim()) return { video: form.videoQuery.trim() };
       if (!form.videoFile) throw new Error(i18n.t('errors.needVideo'));
       return { video: await readAsDataURI(form.videoFile) };
     }
@@ -58,12 +102,18 @@ async function buildQuery(form: SearchForm): Promise<Record<string, unknown>> {
 export async function buildGroundingQuery(
   form: SearchForm,
 ): Promise<Array<Record<string, unknown>>> {
+  if (form.mode === 'weighted') {
+    const queries = buildWeightedQueries(form);
+    const text = queries.map((query) => query.text).join(' ');
+    return text ? [{ text }] : [];
+  }
+
   if (form.mode === 'text') {
     return form.text.trim() ? [{ text: form.text.trim() }] : [];
   }
 
   if (form.mode === 'video') {
-    if (form.videoUrl.trim()) return [{ video: form.videoUrl.trim() }];
+    if (form.videoQuery.trim()) return [{ video: form.videoQuery.trim() }];
     if (form.videoFile) return [{ video: await readAsDataURI(form.videoFile) }];
     return [];
   }
