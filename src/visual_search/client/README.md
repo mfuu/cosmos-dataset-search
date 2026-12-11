@@ -317,6 +317,80 @@ cds ingest embeddings --parquet-dataset s3://bucket/path/to.parquet \
 - **--output-log**: CSV file to log per-request responses.
 - **--profile**: Use a named credentials profile.
 
+#### Auxiliary data
+
+Auxiliary JSON linked to a video is described by `aux_pattern`: a regular
+expression relative to the ingestion root (`directory_path` for S3), or relative
+to `aux_root` when that template field is set. Variables are expanded before
+matching. Available variables:
+
+- `{video_stem}`: video filename without extension, e.g. `cds_test`
+- `{video_filename}`: full filename, e.g. `cds_test.mp4`
+- `{video_suffix}`: extension without the dot, e.g. `mp4`
+- `{video_parent}`: video parent path/prefix
+- `{video_path}`: full video path/key
+- `{video_relative_path}`: video path relative to the ingestion root (S3 aux mode only)
+
+There is no built-in default template: if no template is given, aux processing
+is skipped entirely. A template looks like this (annotations):
+
+```json
+{
+  "version": 1,
+  "aux_pattern": "^{video_stem}_dir/annotation\\.json$",
+  "fields": {
+    "annotation_labels": {
+      "ops": [
+        {"op": "path", "paths": ["label_info[*].label"]},
+        {"op": "labels"}
+      ]
+    },
+    "annotation_descriptions": {
+      "ops": [
+        {"op": "path", "paths": ["label_info[*].description_en"]},
+        {"op": "join", "separator": " | "},
+        {"op": "clip", "max": 1024}
+      ]
+    }
+  },
+  "search_fields": {
+    "annotation_descriptions": 1.0,
+    "annotation_label_values": 1.5,
+    "annotation_labels": 1.5
+  }
+}
+```
+
+`fields` keys are the output field names; they are not fixed. Each field defines
+an `ops` chain:
+
+- `path`: resolve template paths into values.
+- `count`: write the number of resolved values.
+- `first`: keep only the first value.
+- `join`: join values with a configurable `separator`.
+- `json`: serialize the current value as JSON.
+- `bool` / `number`: cast the current value.
+- `clip`: truncate strings to `max` characters.
+- `labels`: write raw labels as JSON, plus derived label value and per-key
+  fields. Override names with `values_field` / `label_field_prefix`.
+
+Operations are composable, so most format or semantic changes only require a
+template change. Path syntax supports dotted keys, `[*]` to iterate a list and
+`[0]` for an index. `search_fields` declares which output fields are embedded
+into the aux vector and their relative weights: each field is embedded
+separately, then the field vectors are combined as a weighted sum.
+
+Templates are reloaded whenever the file's mtime/size changes, so editing the
+template does not require a service restart. Provide the template with
+`--aux-template PATH`. A template change affects subsequent ingestion; already
+indexed aux vectors must be re-generated to pick up the new format.
+
+Aux text is embedded and stored as an `aux_embedding` vector on the video
+document itself, via `POST /v1/collections/{id}/aux-embeddings`. The video keeps
+its own `embedding` vector. For text queries, the service searches both vector
+fields and fuses the two weighted scores, so no sidecar documents or
+client-side id conventions are involved.
+
 ### Search
 
 Text search across one or more collections:

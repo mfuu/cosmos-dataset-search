@@ -360,6 +360,12 @@ class CosmosVideoDocumentEmbedder(SerializerMixin, CosmosEmbedMixin):
 
         assert all(self.input_checks(inp) for inp in documents)
 
+        ids = [doc.id for doc in documents]
+        if any(not doc_id for doc_id in ids):
+            raise ValueError("Every video document must have an id before embedding")
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate document ids in embedding batch")
+
         total_docs = len(documents)
         logger.info(
             f"Cosmos-embed processing: {total_docs} videos in batches of {self.batch_size}"
@@ -411,12 +417,16 @@ class CosmosVideoDocumentEmbedder(SerializerMixin, CosmosEmbedMixin):
                     f"document batch size {len(batch_docs)} for batch {batch_start//self.batch_size + 1}."
                 )
 
-            # Create new documents with embeddings for this batch
+            # Preserve upstream ids so external source_id updates address stable entities.
             for doc, embedding in zip(batch_docs, embeddings_batch):
                 source_id = doc.id
                 meta = deepcopy(doc.meta)
-                meta["source_id"] = source_id
-                new_doc = Document(embedding=embedding, meta=meta)
+                meta.setdefault("source_id", source_id)
+                new_doc = Document(
+                    id=doc.id,
+                    embedding=embedding,
+                    meta=meta,
+                )
                 all_new_documents.append(new_doc)
 
         logger.info(

@@ -53,6 +53,8 @@ logger = logging.getLogger(__name__)
 
 ID_FIELD = "id"
 VECTOR_FIELD = "embedding"
+AUX_VECTOR_FIELD = "aux_embedding"
+VECTOR_FIELDS = (VECTOR_FIELD, AUX_VECTOR_FIELD)
 COLL_META = "_collection_registry"  # global—not pipeline‑scoped
 
 
@@ -236,22 +238,28 @@ class MilvusDocumentStore(SerializerMixin):
         if not documents:
             return 0
 
+        def normalize(embedding: Any) -> List[float]:
+            vec = np.array(embedding, dtype=np.float32)
+            norm = np.linalg.norm(vec)
+            if norm:
+                vec = vec / norm
+            return vec.tolist()
+
         docs_modified = []
         for doc in documents:
             embedding = doc.embedding if doc.embedding is not None else self.dummy_data
-            if embedding is not None and hasattr(embedding, "__len__"):
-                embedding = np.array(embedding, dtype=np.float32)
-                embedding = embedding / np.linalg.norm(embedding)
-                embedding = embedding.tolist()
 
             doc_dict = {
                 ID_FIELD: doc.id,
-                VECTOR_FIELD: embedding,
+                VECTOR_FIELD: normalize(embedding),
+                AUX_VECTOR_FIELD: normalize(
+                    doc.meta.get(AUX_VECTOR_FIELD) or self.dummy_data
+                ),
             }
             if doc.content is not None:
                 doc_dict["content"] = doc.content
             for k, v in doc.meta.items():
-                if v is not None:
+                if v is not None and k != AUX_VECTOR_FIELD:
                     doc_dict[k] = v
             docs_modified.append(doc_dict)
 
@@ -268,6 +276,58 @@ class MilvusDocumentStore(SerializerMixin):
             "Inserted %d docs into collection %s", res.insert_count, collection_name
         )
         return res.insert_count
+
+    def update_aux_embeddings(
+        self,
+        collection_name: str,
+        updates: List[Dict[str, Any]],
+    ) -> int:
+        """Update only ``aux_embedding`` on existing entities by source_id.
+
+        Each item must contain ``source_id`` and ``aux_embedding``. The video
+        vector, primary id and all metadata are left untouched.
+        """
+        if not updates:
+            return 0
+
+        source_ids = [item["source_id"] for item in updates]
+        if len(source_ids) != len(set(source_ids)):
+            raise InputValidationError("Duplicate source_id in aux embedding update")
+
+        vectors_by_source_id = {item["source_id"]: item[AUX_VECTOR_FIELD] for item in updates}
+        source_id_list = _json.dumps(source_ids)
+        existing = self.client.query(
+            collection_name=collection_name,
+            filter=f"source_id in {source_id_list}",
+            output_fields=["*"],
+            using=self.client._using,
+        )
+
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for row in existing:
+            grouped.setdefault(row["source_id"], []).append(row)
+
+        missing = [source_id for source_id in source_ids if source_id not in grouped]
+        if missing:
+            raise InputValidationError(f"Documents not found for source_id: {missing}")
+
+        ambiguous = {source_id: len(rows) for source_id, rows in grouped.items() if len(rows) != 1}
+        if ambiguous:
+            raise InputValidationError(f"Multiple documents found for source_id: {ambiguous}")
+
+        data = []
+        for source_id in source_ids:
+            row = grouped[source_id][0]
+            vector = np.array(vectors_by_source_id[source_id], dtype=np.float32)
+            norm = np.linalg.norm(vector)
+            if norm:
+                vector = vector / norm
+            row[AUX_VECTOR_FIELD] = vector.tolist()
+            data.append(row)
+
+        collection = Collection(name=collection_name, using=self.client._using)
+        res = collection.upsert(data=data)
+        return res.upsert_count
 
     def filter_documents(
         self,
@@ -317,6 +377,7 @@ class MilvusDocumentStore(SerializerMixin):
             res_docs = []
             for hit in res:
                 embed = hit.pop(VECTOR_FIELD, None)
+                hit.pop(AUX_VECTOR_FIELD, None)
                 doc = Document.from_dict(hit)
                 doc.embedding = embed
                 res_docs.append(doc)
@@ -330,7 +391,8 @@ class MilvusDocumentStore(SerializerMixin):
         )
         res_docs = []
         for hit in res:
-            hit.pop(VECTOR_FIELD, None)
+            for vector_field in VECTOR_FIELDS:
+                hit.pop(vector_field, None)
             res_docs.append(Document.from_dict(hit))
         return res_docs
 
@@ -381,6 +443,7 @@ class MilvusDocumentStore(SerializerMixin):
         top_k: int = 10,
         search_params: Dict = {},
         return_embedding: Optional[bool] = None,
+        anns_field: str = VECTOR_FIELD,
     ) -> List[Document]:
         if len(query_embedding) != self.embedding_dim:
             raise InputValidationError(
@@ -409,6 +472,7 @@ class MilvusDocumentStore(SerializerMixin):
             filter=milvus_filter,
             output_fields=["*"],
             group_by_field=group_by_field,
+            anns_field=anns_field,
             search_params={"metric_type": self.metric_type, "params": search_params},
             limit=top_k,
             using=self.client._using,
@@ -423,14 +487,17 @@ class MilvusDocumentStore(SerializerMixin):
             vecs = self.client.get(
                 collection_name=collection_name,
                 ids=ids,
-                output_fields=[VECTOR_FIELD],
+                output_fields=[anns_field],
                 using=self.client._using,
             )
-            res_vectors = {val[ID_FIELD]: val[VECTOR_FIELD] for val in vecs}
+            res_vectors = {val[ID_FIELD]: val[anns_field] for val in vecs}
 
         docs = []
         for hit in res:
-            doc = Document.from_dict(hit["entity"])
+            entity = dict(hit["entity"])
+            for vector_field in VECTOR_FIELDS:
+                entity.pop(vector_field, None)
+            doc = Document.from_dict(entity)
             doc.score = hit["distance"]
             doc.embedding = res_vectors.get(hit[ID_FIELD]) if return_embedding else None
             docs.append(doc)
@@ -532,6 +599,7 @@ class MilvusDocumentStore(SerializerMixin):
         )
         schema.add_field(ID_FIELD, DataType.VARCHAR, is_primary=True, max_length=255)
         schema.add_field(VECTOR_FIELD, DataType.FLOAT_VECTOR, dim=self.embedding_dim)
+        schema.add_field(AUX_VECTOR_FIELD, DataType.FLOAT_VECTOR, dim=self.embedding_dim)
 
         for field in metadata_config.fields:
             params = {}
@@ -561,7 +629,8 @@ class MilvusDocumentStore(SerializerMixin):
 
         # index_config["metric_type"] = self.metric_type
         index_params = self.client.prepare_index_params()
-        index_params.add_index(field_name=VECTOR_FIELD, **index_config)
+        for vector_field in VECTOR_FIELDS:
+            index_params.add_index(field_name=vector_field, **index_config)
         logger.warning("Creating index:")
         logger.warning("Parameters: %s", index_params)
         self.client.create_index(
@@ -774,6 +843,6 @@ class MilvusDocumentStore(SerializerMixin):
             fields=[
                 self._cast_field(f)
                 for f in collection_info["fields"]
-                if f["name"] not in (ID_FIELD, VECTOR_FIELD)
+                if f["name"] not in (ID_FIELD, *VECTOR_FIELDS)
             ],
         )

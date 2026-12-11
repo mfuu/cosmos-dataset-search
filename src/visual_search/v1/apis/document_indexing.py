@@ -26,10 +26,10 @@ from uuid import uuid4
 import pandas as pd
 import pyarrow as pa
 from fastapi import APIRouter, Body, HTTPException
+from haystack.dataclasses import ByteStream
 
 from haystack import Document as HaystackDocument
 from haystack import Pipeline as HaystackPipeline
-from haystack.dataclasses import ByteStream
 from src.haystack.components.milvus.document_store import MilvusDocumentStore
 from src.haystack.components.milvus.schema_utils import MetadataConfig
 from src.haystack.components.video.cosmos_video_embedder import CosmosEmbedInputError
@@ -41,6 +41,8 @@ from src.visual_search.common.remote_fetch import (
 
 from ...common.apis.collections import GetCollectionModel, GetPipeline
 from ...common.models import (
+    AuxEmbeddingUpdateRequest,
+    AuxEmbeddingUpdateResponse,
     Collection,
     DeleteResponse,
     Document,
@@ -157,6 +159,49 @@ async def index_documents(
         ) from error
 
 
+@router.post(
+    "/collections/{collection_id}/aux-embeddings",
+    responses={
+        200: {"description": "Auxiliary embeddings updated."},
+        422: {"description": "Invalid auxiliary embedding update."},
+    },
+    tags=["Document Indexing"],
+    summary="Attach auxiliary embeddings to existing video documents",
+    operation_id="update_aux_embeddings",
+)
+def update_aux_embeddings(
+    request: AuxEmbeddingUpdateRequest,
+    collection: Collection = GetCollectionModel,
+    pipeline: EnabledPipeline = GetPipeline,
+) -> AuxEmbeddingUpdateResponse:
+    """Update only the auxiliary vector on existing video entities."""
+    index_name = create_safe_name(collection.id)
+    index_pipeline: HaystackPipeline = get_pipeline_by_collection(collection).index_pipeline
+
+    updates = [
+        {"source_id": item.source_id, "aux_embedding": item.aux_embedding}
+        for item in request.updates
+    ]
+
+    document_store_found = False
+    total_updated = 0
+    for document_store in get_document_stores(index_pipeline):
+        if isinstance(document_store, MilvusDocumentStore):
+            document_store_found = True
+            total_updated += document_store.update_aux_embeddings(
+                collection_name=index_name,
+                updates=updates,
+            )
+
+    if not document_store_found:
+        raise HTTPException(
+            status_code=HTTPStatus.NOT_IMPLEMENTED,
+            detail=f"Milvus document store not found in pipeline '{collection.pipeline}'",
+        )
+
+    return AuxEmbeddingUpdateResponse(updated=total_updated)
+
+
 def _download_url_data(url: str) -> bytes:
     """Fetch text through the same policy for every connection and redirect."""
     try:
@@ -175,8 +220,11 @@ def _convert_to_haystack_document(
     # augment document metadata
     id = str(uuid4()) if document.id is None else document.id
     metadata = document.metadata or {}
+
+    # Preserve an explicit client-supplied source_id. Default to the
+    # document id when the client did not provide one.
+    metadata.setdefault("source_id", id)
     metadata.update(
-        source_id=id,
         indexed_at=datetime.utcnow().isoformat(),
         mime_type=document.mime_type.value,
     )

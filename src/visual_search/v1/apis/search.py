@@ -15,13 +15,17 @@
 
 import os
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import requests
 from fastapi import APIRouter, Body, HTTPException
 
 from haystack import Document as HaystackDocument
 from haystack import Pipeline
+from src.haystack.components.milvus.document_store import (
+    AUX_VECTOR_FIELD,
+    VECTOR_FIELD,
+)
 
 from ...common.apis.collections import GetCollectionModel, GetPipeline, pipeline_handler
 from ...common.db_models import list_collections
@@ -33,6 +37,7 @@ from ...common.models import (
     RetrievedDocument,
     SearchRequest,
     SearchResponse,
+    TextQuery,
     WeightedTextQuery,
 )
 from ...common.pipelines import (
@@ -48,6 +53,13 @@ from .s3_utils import get_custom_aws_credentials, get_presigned_url
 router = APIRouter()
 
 
+def _is_text_query(query: Any) -> bool:
+    """Check if a query is a text or weighted text query."""
+    if isinstance(query, (list, tuple)):
+        return bool(query) and all(isinstance(q, (TextQuery, WeightedTextQuery)) for q in query)
+    return isinstance(query, (TextQuery, WeightedTextQuery))
+
+
 def _run_candidates(
     query_pipeline: Pipeline,
     query_pipeline_inputs: Any,
@@ -59,6 +71,7 @@ def _run_candidates(
     top_k: int,
     reconstruct: bool,
     clf: Any,
+    anns_field: Optional[str] = None,
 ) -> List[HaystackDocument]:
     """Run one retrieval branch against a given Milvus collection."""
     is_weighted_batch = isinstance(query, list) and all(
@@ -75,6 +88,7 @@ def _run_candidates(
             top_k=top_k,
             reconstruct=reconstruct,
             clf=clf,
+            anns_field=anns_field,
         )
     return run_query_pipeline(
         query_pipeline,
@@ -86,7 +100,54 @@ def _run_candidates(
         top_k=top_k,
         reconstruct=reconstruct,
         clf=clf,
+        anns_field=anns_field,
     )
+
+
+def _fuse_weighted_scores(
+    video_docs: List[HaystackDocument],
+    aux_docs: List[HaystackDocument],
+    *,
+    top_k: int,
+    aux_weight: float = 1.0,
+) -> List[HaystackDocument]:
+    """Fuse video and auxiliary scores into one ranked list.
+
+    Both branches search different vector fields on the same entities. Each
+    document id appears at most once per branch, so the fused score is a
+    weighted sum of its video and auxiliary similarities.
+    """
+    by_id: Dict[str, HaystackDocument] = {}
+    video_scores: Dict[str, float] = {}
+    aux_scores: Dict[str, float] = {}
+
+    for doc in video_docs:
+        if doc.score is None:
+            continue
+        by_id.setdefault(doc.id, doc)
+        video_scores[doc.id] = float(doc.score)
+
+    for doc in aux_docs:
+        if doc.score is None:
+            continue
+        by_id.setdefault(doc.id, doc)
+        aux_scores[doc.id] = float(doc.score)
+
+    divisor = 1.0 + aux_weight
+    fused_scores: Dict[str, float] = {}
+    for doc_id in by_id:
+        video_score = video_scores.get(doc_id, 0.0)
+        aux_score = aux_scores.get(doc_id, 0.0)
+        fused_scores[doc_id] = (video_score + aux_weight * aux_score) / divisor
+
+    ranked = sorted(
+        by_id.values(),
+        key=lambda d: fused_scores[d.id],
+        reverse=True,
+    )
+    for doc in ranked:
+        doc.score = fused_scores[doc.id]
+    return ranked[:top_k]
 
 
 def _create_cdn_asset(collection, doc, media_cdn_route):
@@ -124,8 +185,7 @@ def _create_cdn_asset(collection, doc, media_cdn_route):
         },
         400: {
             "description": (
-                "Invalid input "
-                "(e.g., missing query, collections, or invalid top_k value)."
+                "Invalid input (e.g., missing query, collections, or invalid top_k value)."
             )
         },
         422: {"description": "Invalid search parameters."},
@@ -149,6 +209,10 @@ async def search(
     index_name = create_safe_name(collection.id)
     resolved_queries = await process_query(search_post_request.query, collection, query_pipeline)
 
+    # Video and auxiliary vectors live on the same entities in different
+    # fields. Text queries search both fields and fuse their scores;
+    # other query types search only the video field.
+    fusion_enabled = _is_text_query(resolved_queries)
     retrieved_documents: List[HaystackDocument] = _run_candidates(
         query_pipeline,
         query_pipeline_inputs,
@@ -159,16 +223,33 @@ async def search(
         top_k=search_post_request.top_k,
         reconstruct=search_post_request.reconstruct,
         clf=search_post_request.clf,
+        anns_field=VECTOR_FIELD,
     )
+
+    if fusion_enabled:
+        aux_documents = _run_candidates(
+            query_pipeline,
+            query_pipeline_inputs,
+            query=resolved_queries,
+            index_name=index_name,
+            search_params=search_post_request.search_params,
+            filters=search_post_request.filters,
+            top_k=search_post_request.top_k,
+            reconstruct=search_post_request.reconstruct,
+            clf=search_post_request.clf,
+            anns_field=AUX_VECTOR_FIELD,
+        )
+        retrieved_documents = _fuse_weighted_scores(
+            retrieved_documents,
+            aux_documents,
+            top_k=search_post_request.top_k,
+            aux_weight=float(os.getenv("CDS_AUX_SCORE_WEIGHT", "1.0")),
+        )
 
     media_cdn_route = os.getenv("VIUS_CDN_ENDPOINT", None)
     retrievals = []
-    storage_secrets = (
-        collection.tags.get("storage-secrets", None) if collection.tags else None
-    )
-    storage_template = (
-        collection.tags.get("storage-template", None) if collection.tags else None
-    )
+    storage_secrets = collection.tags.get("storage-secrets", None) if collection.tags else None
+    storage_template = collection.tags.get("storage-template", None) if collection.tags else None
     credentials = None
     if storage_secrets is not None:
         credentials = (
@@ -300,9 +381,7 @@ async def retrieval(
 
         for retrieval in all_retrievals:
             new_meta = {}
-            for key in (
-                retrieval_query.payload_keys if retrieval_query.payload_keys else []
-            ):
+            for key in retrieval_query.payload_keys if retrieval_query.payload_keys else []:
                 if key not in retrieval.metadata:
                     raise HTTPException(
                         status_code=400,

@@ -283,6 +283,8 @@ services:
       CDS_FETCH_PRIVATE_ORIGINS: ${CDS_FETCH_PRIVATE_ORIGINS:-http://localstack:4566}
       CDS_FETCH_S3_ENDPOINTS: ${CDS_FETCH_S3_ENDPOINTS:-http://localstack:4566}
       CDS_FETCH_MAX_TEXT_BYTES: ${CDS_FETCH_MAX_TEXT_BYTES:-16777216}
+      # Weight of the auxiliary-vector score in fusion for text queries.
+      CDS_AUX_SCORE_WEIGHT: ${CDS_AUX_SCORE_WEIGHT:-1.0}
       # Map localhost:4566 to localstack:4566 for Docker networking
       LOCALSTACK_HOSTNAME: localstack
     ports:

@@ -292,6 +292,7 @@ def search(
     top_k: int = 10,
     profile: str = DEFAULT,
     generate_asset_url: bool = True,
+    filters: Optional[Union[Dict[str, Any], str]] = None,
 ) -> PrettyDict:
     """Search one or more collections for a text or file."""
 
@@ -303,15 +304,20 @@ def search(
     )
     cfg = load_profile(profile)
     headers = get_headers(cfg)
+
+    params: Dict[str, Any] = {
+        "nb_neighbors": top_k,
+        "nb_probes": 1,
+        "min_similarity": 0.0,
+        "reconstruct": False,
+    }
+    if filters is not None:
+        params["filters"] = filters
+
     request_json = {
         "collections": collection_ids,
         "query": [{"text": text_query}],
-        "params": {
-            "nb_neighbors": top_k,
-            "nb_probes": 1,
-            "min_similarity": 0.0,
-            "reconstruct": False,
-        },
+        "params": params,
         "payload_keys": None,
         "generate_asset_url": generate_asset_url,
         "rerank": True,
@@ -328,6 +334,7 @@ def search(
     except Exception as e:
         logging.exception(f"Got exception {e}. Response content: {response.content}")
         raise e
+
     return PrettyDict(response.json())
 
 

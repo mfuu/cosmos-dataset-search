@@ -21,11 +21,14 @@ Taken from:
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-from haystack import component
 from haystack.core.serialization import default_from_dict, default_to_dict
 from haystack.dataclasses import Document
 
-from src.haystack.components.milvus.document_store import MilvusDocumentStore
+from haystack import component
+from src.haystack.components.milvus.document_store import (
+    VECTOR_FIELD,
+    MilvusDocumentStore,
+)
 
 
 @component
@@ -43,6 +46,7 @@ class MilvusEmbeddingRetriever:
         filters: Optional[Dict[str, Any]] = None,
         top_k: int = 10,
         reconstruct: bool = False,
+        anns_field: str = VECTOR_FIELD,
     ):
         """
         Create the MilvusEmbeddingRetriever component.
@@ -63,6 +67,7 @@ class MilvusEmbeddingRetriever:
         self._filters = filters or {}
         self._top_k = top_k
         self._reconstruct = reconstruct
+        self._anns_field = anns_field
 
     def to_dict(self) -> Dict[str, Any]:
         return default_to_dict(
@@ -70,6 +75,7 @@ class MilvusEmbeddingRetriever:
             filters=self._filters,
             top_k=self._top_k,
             reconstruct=self._reconstruct,
+            anns_field=self._anns_field,
             document_store=self._document_store.to_dict(),
         )
 
@@ -99,6 +105,7 @@ class MilvusEmbeddingRetriever:
         search_params: Dict = {},
         filters: Dict = {},
         reconstruct: Optional[bool] = None,
+        anns_field: Optional[str] = None,
     ) -> Dict[str, List[List[Document]]]:
         """
         Retrieve documents using a vector similarity metric.
@@ -122,6 +129,7 @@ class MilvusEmbeddingRetriever:
                     search_params=search_params,
                     top_k=top_k or self._top_k,
                     return_embedding=reconstruct or self._reconstruct,
+                    anns_field=anns_field or self._anns_field,
                 )
             )
         return {"documents": docs}

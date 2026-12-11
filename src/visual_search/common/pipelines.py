@@ -79,6 +79,7 @@ class QueryPipelineInputs(BaseModel):
     index_name: List[str] = Field(default=[])
     search_params: List[str] = Field(default=[])
     filters: List[str] = Field(default=[])
+    anns_fields: List[str] = Field(default=[])
     labelled_embeddings: List[str] = Field(default=[])
     clf: List[str] = Field(default=[])
     regularization_strength: List[str] = Field(default=[])
@@ -388,6 +389,7 @@ def run_query_pipeline(
     top_k: int,
     reconstruct: bool,
     clf: Optional[Dict[str, Any]],
+    anns_field: Optional[str] = None,
 ) -> List[HaystackDocument]:
     """Run the query pipeline. Returning retrieved documents.
 
@@ -432,6 +434,10 @@ def run_query_pipeline(
     for connection in query_pipeline_inputs.filters:
         component_name, socket_name = parse_connect_string(connection)
         pipeline_input[component_name][socket_name] = filters
+    if anns_field is not None:
+        for connection in query_pipeline_inputs.anns_fields:
+            component_name, socket_name = parse_connect_string(connection)
+            pipeline_input[component_name][socket_name] = anns_field
     for connection in query_pipeline_inputs.clf:
         component_name, socket_name = parse_connect_string(connection)
         pipeline_input[component_name][socket_name] = clf
@@ -468,14 +474,17 @@ def run_weighted_query_pipeline(
     top_k: int,
     reconstruct: bool,
     clf: Optional[Dict[str, Any]],
+    anns_field: Optional[str] = None,
 ) -> List[HaystackDocument]:
     """Run one pipeline query per weighted query and merge the results.
 
-    A document appearing in several queries accumulates ``score * query.weight``
-    for each of them, so queries that agree are ranked above ones that disagree.
+    Each query contributes ``score * weight``; the sum is divided by the total
+    weight of all queries, so a document matched by more queries ranks higher
+    while the returned score stays in [0, 1].
     """
-    documents_by_id: Dict[str, HaystackDocument] = {}
+    total_weight = sum(query.weight for query in queries)
     scores_by_id: DefaultDict[str, float] = defaultdict(float)
+    documents_by_id: Dict[str, HaystackDocument] = {}
 
     for query in queries:
         per_query_documents: Dict[str, HaystackDocument] = {}
@@ -490,6 +499,7 @@ def run_weighted_query_pipeline(
             top_k=top_k,
             reconstruct=reconstruct,
             clf=clf,
+            anns_field=anns_field,
         ):
             if document.score is None:
                 continue
@@ -508,11 +518,9 @@ def run_weighted_query_pipeline(
 
     merged = list(documents_by_id.values())
     for document in merged:
-        document.score = scores_by_id[document.id]
+        document.score = scores_by_id[document.id] / total_weight
     merged.sort(
-        key=lambda document: (
-            document.score if document.score is not None else float("-inf")
-        ),
+        key=lambda document: document.score if document.score is not None else float("-inf"),
         reverse=True,
     )
     return merged[:top_k]
