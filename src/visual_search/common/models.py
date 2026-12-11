@@ -19,7 +19,7 @@ import re
 from datetime import datetime
 from enum import Enum
 from http import HTTPStatus
-from typing import Annotated, Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Set, Tuple, Union
 from uuid import UUID
 from uuid import uuid4 as uuid_factory
 
@@ -28,6 +28,10 @@ from pydantic import BaseModel, Field, HttpUrl, constr, root_validator, validato
 from typing_extensions import TypeAlias
 
 from src.haystack.components.milvus.schema_utils import MetadataConfig
+from src.visual_search.common.constants import (
+    MAX_METADATA_KEYS,
+    MAX_METADATA_VALUE_LENGTH,
+)
 from src.visual_search.exceptions import InputValidationError
 
 # backward compatibility with PyDantic 1.x
@@ -259,8 +263,12 @@ class DocumentUploadBase(BaseModel):
     id: Optional[str] = Field(
         description="The identifier to use for the document.", default=None
     )
+    doc_kind: Literal["video", "annotation"] | None = Field(
+        description=("The kind of document being indexed. Defaults to a plain document."),
+        default=None,
+    )
     metadata: Optional[
-        Dict[str, Annotated[str, constr(max_length=1024)] | int | float | bool]
+        Dict[str, Annotated[str, constr(max_length=MAX_METADATA_VALUE_LENGTH)] | int | float | bool]
     ] = Field(
         description="A dictionary of metadata about the document.",
         default=None,
@@ -269,10 +277,9 @@ class DocumentUploadBase(BaseModel):
     @validator("metadata")
     @classmethod
     def check_metadata_length(cls: Any, value: Any) -> Any:
-        max_entries = 42
-        if value and len(value) > max_entries:
+        if value and len(value) > MAX_METADATA_KEYS:
             raise InputValidationError(
-                f"metadata may not have more than {max_entries} entries"
+                f"metadata may not have more than {MAX_METADATA_KEYS} entries"
             )
         return value
 
@@ -348,7 +355,7 @@ class Document(DocumentUploadBase):
     content: str = Field(description="The content of the document.")
     mime_type: str = Field(description="Format of content.")
     metadata: Optional[
-        Dict[str, Annotated[str, constr(max_length=1024)] | int | float | bool]
+        Dict[str, Annotated[str, constr(max_length=MAX_METADATA_VALUE_LENGTH)] | int | float | bool]
     ] = Field(description="A dictionary of metadata about the document.", default=None)
 
 
@@ -693,7 +700,7 @@ class RetrievedDocument(DocumentUploadBase):
     id: str = Field(description="The ID of the source document.")
     mime_type: str = Field(description="The original format of the source document")
     metadata: Optional[
-        Dict[str, Annotated[str, constr(max_length=1024)] | int | float | bool]
+        Dict[str, Annotated[str, constr(max_length=MAX_METADATA_VALUE_LENGTH)] | int | float | bool]
     ] = Field(description="The metadata of the source document.", default=None)
     embedding: Optional[List[float]] = Field(
         default=None,

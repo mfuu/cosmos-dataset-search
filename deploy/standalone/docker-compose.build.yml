@@ -283,6 +283,10 @@ services:
       CDS_FETCH_PRIVATE_ORIGINS: ${CDS_FETCH_PRIVATE_ORIGINS:-http://localstack:4566}
       CDS_FETCH_S3_ENDPOINTS: ${CDS_FETCH_S3_ENDPOINTS:-http://localstack:4566}
       CDS_FETCH_MAX_TEXT_BYTES: ${CDS_FETCH_MAX_TEXT_BYTES:-16777216}
+      # Enables over-fetch + dedup by source_id for text queries.
+      CDS_ANNOTATION_FUSION_ENABLED: ${CDS_ANNOTATION_FUSION_ENABLED:-false}
+      # Candidate pool multiplier before collapsing video/annotation hits.
+      CDS_ANNOTATION_CANDIDATE_MULTIPLIER: ${CDS_ANNOTATION_CANDIDATE_MULTIPLIER:-4}
       # Map localhost:4566 to localstack:4566 for Docker networking
       LOCALSTACK_HOSTNAME: localstack
     ports:

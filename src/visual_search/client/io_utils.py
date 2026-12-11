@@ -22,7 +22,6 @@ import logging
 import mimetypes
 import os
 from hashlib import sha256
-from pathlib import Path
 from typing import Any, Dict, Generator, Iterable, List, Optional, Tuple
 
 import boto3
@@ -35,7 +34,8 @@ from botocore.config import Config
 from ray.util.queue import Queue
 from requests.adapters import HTTPAdapter
 from requests.packages.urllib3.util.retry import Retry
-import configparser
+
+from src.visual_search.client.s3_utils import extract_s3_bucket_and_key, is_s3_path
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -96,18 +96,6 @@ def get_requests_session() -> requests.Session:
     # Disable SSL certificate verification
     session.verify = False
     return session
-
-
-def is_s3_path(uri: str) -> bool:
-    return uri.startswith("s3://")
-
-
-def extract_s3_bucket_and_key(url: str) -> Tuple[str, str]:
-    """Extract bucket and key from a string like s3://bucket/some/prefix."""
-    assert is_s3_path(url), "URL must start with 's3://'"
-    s3_path = url[5:]
-    bucket, key = s3_path.split("/", 1)
-    return bucket, key
 
 
 def list_files(
@@ -291,7 +279,7 @@ class FileBatchProcessor:
                 key = f[len(self.base_path) :]
                 if key.startswith("/"):
                     key = key[1:]
-            metadata = self.metadata.get(key, {})
+            metadata = dict(self.metadata.get(key, {}))
             if not metadata and self.metadata:
                 raise KeyError(
                     f"No metadata could be found for {key} in metadata dict."

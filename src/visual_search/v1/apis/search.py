@@ -24,6 +24,7 @@ from haystack import Document as HaystackDocument
 from haystack import Pipeline
 
 from ...common.apis.collections import GetCollectionModel, GetPipeline, pipeline_handler
+from ...common.constants import DOC_KIND_ANNOTATION
 from ...common.db_models import list_collections
 from ...common.models import (
     Collection,
@@ -33,6 +34,7 @@ from ...common.models import (
     RetrievedDocument,
     SearchRequest,
     SearchResponse,
+    TextQuery,
     WeightedTextQuery,
 )
 from ...common.pipelines import (
@@ -46,6 +48,30 @@ from .query_processing import process_query
 from .s3_utils import get_custom_aws_credentials, get_presigned_url
 
 router = APIRouter()
+
+
+def _annotation_fusion_enabled() -> bool:
+    ann_fusion_enabled = os.getenv("CDS_ANNOTATION_FUSION_ENABLED", "true")
+    return ann_fusion_enabled.strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _is_text_query(query: Any) -> bool:
+    """Check if a query is a text or weighted text query."""
+    if isinstance(query, (list, tuple)):
+        return bool(query) and all(isinstance(q, (TextQuery, WeightedTextQuery)) for q in query)
+    return isinstance(query, (TextQuery, WeightedTextQuery))
 
 
 def _run_candidates(
@@ -89,6 +115,55 @@ def _run_candidates(
     )
 
 
+def _dedup_by_source(
+    documents: List[HaystackDocument],
+    *,
+    top_k: int,
+) -> List[HaystackDocument]:
+    """Collapse video + annotation hits for the same video into one result.
+
+    Video and annotation documents share ``meta.source_id`` (the sha256 of the
+    source s3 uri). A single query over the combined collection can hit both.
+    Keep a real video document as the returned entity (its id is the stable
+    document id downstream tools expect), but rank it by the best score from
+    either representation. Only when no video doc was recalled do we fall back
+    to returning the annotation doc itself.
+    """
+
+    def source_key(doc: HaystackDocument) -> str:
+        meta = doc.meta or {}
+        return str(meta.get("source_id") or doc.id)
+
+    def is_annotation(doc: HaystackDocument) -> bool:
+        # Annotation documents carry a ``doc_kind`` metadata stamp applied
+        # server-side at upload time (see _convert_to_haystack_document).
+        return (doc.meta or {}).get("doc_kind") == DOC_KIND_ANNOTATION
+
+    grouped: Dict[str, List[HaystackDocument]] = {}
+    for doc in documents:
+        grouped.setdefault(source_key(doc), []).append(doc)
+
+    result: List[HaystackDocument] = []
+    for docs in grouped.values():
+        top = max(docs, key=lambda d: d.score or 0.0)
+        best_score = top.score or 0.0
+        # Prefer the video doc so the returned id stays a real document id.
+        chosen = next((d for d in docs if not is_annotation(d)), None)
+        if chosen is None:
+            chosen = docs[0]
+        chosen.score = best_score
+        # Record which representation produced the winning score, so callers
+        # can tell a text/annotation hit from a pure video hit. This lives only
+        # on the returned object; it is never written back to the document store.
+        meta = dict(chosen.meta or {})
+        meta["match_source"] = "annotation" if is_annotation(top) else "video"
+        chosen.meta = meta
+        result.append(chosen)
+
+    result.sort(key=lambda d: d.score if d.score is not None else float("-inf"), reverse=True)
+    return result[:top_k]
+
+
 def _create_cdn_asset(collection, doc, media_cdn_route):
     presigned_url = None
     # storage-template: substitution and presigning required
@@ -124,8 +199,7 @@ def _create_cdn_asset(collection, doc, media_cdn_route):
         },
         400: {
             "description": (
-                "Invalid input "
-                "(e.g., missing query, collections, or invalid top_k value)."
+                "Invalid input (e.g., missing query, collections, or invalid top_k value)."
             )
         },
         422: {"description": "Invalid search parameters."},
@@ -149,6 +223,20 @@ async def search(
     index_name = create_safe_name(collection.id)
     resolved_queries = await process_query(search_post_request.query, collection, query_pipeline)
 
+    # Video and annotation vectors share one collection and one embedding space.
+    # For text queries, over-fetch so both representations can be recalled, then
+    # collapse duplicate videos by source_id.
+    candidate_k = search_post_request.top_k
+    dedup_enabled = _annotation_fusion_enabled() and _is_text_query(resolved_queries)
+    if dedup_enabled:
+        candidate_k = min(
+            max(
+                search_post_request.top_k * _env_int("CDS_ANNOTATION_CANDIDATE_MULTIPLIER", 4),
+                search_post_request.top_k,
+            ),
+            16_000,
+        )
+
     retrieved_documents: List[HaystackDocument] = _run_candidates(
         query_pipeline,
         query_pipeline_inputs,
@@ -156,19 +244,21 @@ async def search(
         index_name=index_name,
         search_params=search_post_request.search_params,
         filters=search_post_request.filters,
-        top_k=search_post_request.top_k,
+        top_k=candidate_k,
         reconstruct=search_post_request.reconstruct,
         clf=search_post_request.clf,
     )
 
+    if dedup_enabled:
+        retrieved_documents = _dedup_by_source(
+            retrieved_documents,
+            top_k=search_post_request.top_k,
+        )
+
     media_cdn_route = os.getenv("VIUS_CDN_ENDPOINT", None)
     retrievals = []
-    storage_secrets = (
-        collection.tags.get("storage-secrets", None) if collection.tags else None
-    )
-    storage_template = (
-        collection.tags.get("storage-template", None) if collection.tags else None
-    )
+    storage_secrets = collection.tags.get("storage-secrets", None) if collection.tags else None
+    storage_template = collection.tags.get("storage-template", None) if collection.tags else None
     credentials = None
     if storage_secrets is not None:
         credentials = (
@@ -300,9 +390,7 @@ async def retrieval(
 
         for retrieval in all_retrievals:
             new_meta = {}
-            for key in (
-                retrieval_query.payload_keys if retrieval_query.payload_keys else []
-            ):
+            for key in retrieval_query.payload_keys if retrieval_query.payload_keys else []:
                 if key not in retrieval.metadata:
                     raise HTTPException(
                         status_code=400,

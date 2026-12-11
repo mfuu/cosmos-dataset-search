@@ -317,6 +317,88 @@ cds ingest embeddings --parquet-dataset s3://bucket/path/to.parquet \
 - **--output-log**: CSV file to log per-request responses.
 - **--profile**: Use a named credentials profile.
 
+#### Annotations
+
+The annotation file linked to a video is described by `annotation_pattern`: a
+regular expression relative to the ingestion root (`directory_path` for S3), or
+relative to `annotation_root` when that template field is set. Variables are
+expanded before matching. Available variables:
+
+- `{video_stem}`: video filename without extension, e.g. `cds_test`
+- `{video_filename}`: full filename, e.g. `cds_test.mp4`
+- `{video_suffix}`: extension without the dot, e.g. `mp4`
+- `{video_parent}`: video parent path/prefix
+- `{video_path}`: full video path/key
+- `{video_relative_path}`: video path relative to the ingestion root (S3 annotation mode only)
+
+There is no built-in default template: if no template is given, annotation
+processing is skipped entirely. A template looks like this:
+
+```json
+{
+  "version": 1,
+  "annotation_pattern": "^{video_stem}_dir/annotation\\.json$",
+  "fields": {
+    "annotation_count": {
+      "ops": [
+        {"op": "path", "paths": ["label_info"]},
+        {"op": "count"}
+      ]
+    },
+    "annotation_labels": {
+      "ops": [
+        {"op": "path", "paths": ["label_info[*].label"]},
+        {"op": "labels"}
+      ]
+    },
+    "annotation_descriptions": {
+      "ops": [
+        {"op": "path", "paths": ["label_info[*].description_en"]},
+        {"op": "join", "separator": " | "},
+        {"op": "clip", "max": 1024}
+      ]
+    }
+  },
+  "search_fields": {
+    "annotation_descriptions": 1.0,
+    "annotation_label_values": 1.5,
+    "annotation_labels": 1.5
+  }
+}
+```
+
+`fields` keys are the output field names; they are not fixed. Each field defines
+an `ops` chain:
+
+- `path`: resolve template paths into values.
+- `count`: write the number of resolved values.
+- `first`: keep only the first value.
+- `join`: join values with a configurable `separator`.
+- `json`: serialize the current value as JSON.
+- `bool` / `number`: cast the current value.
+- `clip`: truncate strings to `max` characters.
+- `labels`: write raw labels as JSON, plus derived label value and per-key
+  fields. Override names with `values_field` / `label_field_prefix`.
+
+Operations are composable, so most format or semantic changes only require a
+template change. Path syntax supports dotted keys, `[*]` to iterate a list and
+`[0]` for an index. `search_fields` declares which output fields are embedded
+into the annotation vector and their relative weights.
+
+Templates are reloaded whenever the file's mtime/size changes, so editing the
+template does not require a service restart. Provide the template with
+`--annotation-template PATH` or set `CDS_ANNOTATION_TEMPLATE_PATH`. A template
+change affects subsequent ingestion; already indexed annotation vectors must be
+re-generated to pick up the new format.
+
+Annotation sidecar vectors are stored in the same collection as the videos
+they describe. Upload them with `doc_kind: "annotation"` and the video
+document id as `id`: the service derives the annotation document id (the
+video id plus an `:ann` suffix) and stamps `doc_kind` into the metadata, so
+query-side fusion recognizes annotation hits without clients having to
+follow id conventions. The query-side check reads the metadata stamp first
+and falls back to the id suffix for documents created before it existed.
+
 ### Search
 
 Text search across one or more collections:

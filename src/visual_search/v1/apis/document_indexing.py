@@ -26,10 +26,10 @@ from uuid import uuid4
 import pandas as pd
 import pyarrow as pa
 from fastapi import APIRouter, Body, HTTPException
+from haystack.dataclasses import ByteStream
 
 from haystack import Document as HaystackDocument
 from haystack import Pipeline as HaystackPipeline
-from haystack.dataclasses import ByteStream
 from src.haystack.components.milvus.document_store import MilvusDocumentStore
 from src.haystack.components.milvus.schema_utils import MetadataConfig
 from src.haystack.components.video.cosmos_video_embedder import CosmosEmbedInputError
@@ -40,6 +40,7 @@ from src.visual_search.common.remote_fetch import (
 )
 
 from ...common.apis.collections import GetCollectionModel, GetPipeline
+from ...common.constants import DOC_KIND_ANNOTATION
 from ...common.models import (
     Collection,
     DeleteResponse,
@@ -175,8 +176,26 @@ def _convert_to_haystack_document(
     # augment document metadata
     id = str(uuid4()) if document.id is None else document.id
     metadata = document.metadata or {}
+
+    if document.doc_kind == DOC_KIND_ANNOTATION:
+        if document.id is None:
+            raise HTTPException(
+                HTTPStatus.UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Annotation documents require an explicit id: the video"
+                    " document id they describe"
+                ),
+            )
+        source_id = id.removesuffix(":ann")
+        id = f"{source_id}:ann"
+        metadata["doc_kind"] = DOC_KIND_ANNOTATION
+        # The video document id is the annotation document's source link.
+        metadata.setdefault("source_id", source_id)
+    else:
+        # Preserve an explicit client-supplied source_id. Default to the
+        # document id when the client did not provide one.
+        metadata.setdefault("source_id", id)
     metadata.update(
-        source_id=id,
         indexed_at=datetime.utcnow().isoformat(),
         mime_type=document.mime_type.value,
     )
