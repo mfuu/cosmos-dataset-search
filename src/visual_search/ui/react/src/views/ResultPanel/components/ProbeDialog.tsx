@@ -1,18 +1,19 @@
 import { useTranslation } from 'react-i18next';
 import { LoaderCircle, Search } from 'lucide-react';
-import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
+import { useProbeActions } from '../hooks/useProbeActions';
 
 interface Props {
-  pending?: boolean;
-  onTrain: () => void;
   onClose: () => void;
 }
 
-export function ProbeDialog({ pending = false, onTrain, onClose }: Props) {
+export function ProbeDialog({ onClose }: Props) {
   const { t } = useTranslation();
+  const { runProbe, probing } = useProbeActions();
+
   return (
-    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !probing && onClose()}>
       <DialogContent>
         <DialogHeader className="mb-5 pr-8">
           <DialogTitle>{t('dialogs.probeTitle')}</DialogTitle>
@@ -26,13 +27,18 @@ export function ProbeDialog({ pending = false, onTrain, onClose }: Props) {
           <Button
             variant="ghost"
             onClick={onClose}
-            disabled={pending}
+            disabled={probing}
             className="font-bold text-ink"
           >
             {t('dialogs.cancel')}
           </Button>
-          <Button onClick={onTrain} disabled={pending} autoFocus className="gap-2 font-bold">
-            {pending ? (
+          <Button
+            onClick={() => runProbe(onClose)}
+            disabled={probing}
+            autoFocus
+            className="gap-2 font-bold"
+          >
+            {probing ? (
               <LoaderCircle className="size-4 animate-spin" />
             ) : (
               <Search className="h-4 w-4" />

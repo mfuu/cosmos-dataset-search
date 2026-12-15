@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoreVertical } from 'lucide-react';
-import { Button } from '../ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Button } from '@/components/ui/Button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 
 interface Props {
   title: string;
@@ -11,6 +11,7 @@ interface Props {
 
 export function DetailsPopover({ title, loadRows }: Props) {
   const { t } = useTranslation();
+
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Array<[string, string]> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -19,6 +20,7 @@ export function DetailsPopover({ title, loadRows }: Props) {
     setOpen(next);
     if (!next) return;
 
+    setRows(null);
     setLoading(true);
     try {
       setRows(await loadRows());

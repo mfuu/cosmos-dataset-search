@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { cn } from '@/utils/cn';
 
 interface Props {
   src: string;

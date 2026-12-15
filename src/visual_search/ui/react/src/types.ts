@@ -62,3 +62,21 @@ export interface SearchRefinementRequest {
     labelled_documents: Record<string, boolean>;
   }>;
 }
+
+export interface SearchForm {
+  mode: QueryMode;
+  text: string;
+  scene: string;
+  object: string;
+  action: string;
+  activity: string;
+  details: string;
+  videoFile: File | null;
+  videoQuery: string;
+  previewUrl: string;
+  embeddingFile: File | null;
+  topK: number;
+  metadataFilter: string;
+}
+
+export type PatchSearchForm = <K extends keyof SearchForm>(key: K, value: SearchForm[K]) => void;

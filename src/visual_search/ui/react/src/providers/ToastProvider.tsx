@@ -6,9 +6,9 @@ import {
   ToastProvider,
   ToastTitle,
   ToastViewport,
-} from '@/components/ui/toast';
+} from '@/components/ui/Toast';
 import { ToastContext, type ToastItem, type ToastOptions } from '@/context/toast';
-import { cn } from '@/lib/utils';
+import { cn } from '@/utils/cn';
 
 let nextToastId = 0;
 
@@ -39,7 +39,7 @@ export function AppToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={contextValue}>
       {children}
       <ToastProvider swipeDirection="right">
-        <ToastViewport className="fixed bottom-5 right-5 z-50 flex w-80 flex-col gap-3 outline-none" />
+        <ToastViewport className="fixed bottom-5 right-5 z-[999] flex w-80 flex-col gap-3 outline-none" />
         {toasts.map((item) => (
           <Toast
             key={item.id}

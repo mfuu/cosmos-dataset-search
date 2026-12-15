@@ -1,47 +1,6 @@
-import { useCallback, useState } from 'react';
 import i18n from '@/i18n';
-import { searchCollection } from '@/api/dataset';
 import { readAsDataURI, readEmbedding } from '@/utils/files';
-import { weightedQueryEnabled } from '@/config';
-import type {
-  QueryMode,
-  QueryPayload,
-  RetrievedDocument,
-  SearchPayload,
-  WeightedQuery,
-} from '@/types';
-
-export interface SearchForm {
-  mode: QueryMode;
-  text: string;
-  scene: string;
-  object: string;
-  action: string;
-  activity: string;
-  details: string;
-  videoFile: File | null;
-  videoQuery: string;
-  previewUrl: string;
-  embeddingFile: File | null;
-  topK: number;
-  metadataFilter: string;
-}
-
-const initialForm: SearchForm = {
-  mode: weightedQueryEnabled() ? 'weighted' : 'text',
-  text: '',
-  scene: '',
-  object: '',
-  action: '',
-  activity: '',
-  details: '',
-  videoFile: null,
-  videoQuery: '',
-  previewUrl: '',
-  embeddingFile: null,
-  topK: 20,
-  metadataFilter: '',
-};
+import type { QueryPayload, SearchForm, WeightedQuery } from '@/types';
 
 function parseJsonObject(value: string, label: string): Record<string, unknown> {
   if (!value.trim()) return {};
@@ -50,6 +9,10 @@ function parseJsonObject(value: string, label: string): Record<string, unknown> 
     throw new Error(i18n.t('errors.badJsonObject', { name: label }));
   }
   return parsed as Record<string, unknown>;
+}
+
+export function parseFilters(form: SearchForm): Record<string, unknown> {
+  return parseJsonObject(form.metadataFilter, i18n.t('query.metadataFilters'));
 }
 
 function buildWeightedQueries(form: SearchForm): WeightedQuery[] {
@@ -74,7 +37,7 @@ function buildWeightedQueries(form: SearchForm): WeightedQuery[] {
   return queries;
 }
 
-async function buildQuery(form: SearchForm): Promise<QueryPayload> {
+export async function buildQuery(form: SearchForm): Promise<QueryPayload> {
   switch (form.mode) {
     case 'weighted': {
       return buildWeightedQueries(form);
@@ -121,53 +84,4 @@ export async function buildGroundingQuery(
   if (form.embeddingFile) return [{ embedding: await readEmbedding(form.embeddingFile) }];
 
   return [];
-}
-
-export function useSearch(onError: (message: string) => void, onSuccess?: () => void) {
-  const [form, setForm] = useState<SearchForm>(initialForm);
-  const [results, setResults] = useState<RetrievedDocument[]>([]);
-  const [busy, setBusy] = useState(false);
-
-  const patch = useCallback(
-    <K extends keyof SearchForm>(key: K, value: SearchForm[K]) =>
-      setForm((prev) => ({ ...prev, [key]: value })),
-    [],
-  );
-
-  const reset = useCallback(() => {
-    setForm(initialForm);
-    setResults([]);
-  }, []);
-
-  const clearResults = useCallback(() => setResults([]), []);
-
-  const run = useCallback(
-    async (collectionId: string, overrides?: Partial<SearchForm>) => {
-      if (!collectionId) {
-        onError(i18n.t('errors.noCollection'));
-        return;
-      }
-      const next: SearchForm = { ...form, ...overrides };
-      setBusy(true);
-      try {
-        const payload: SearchPayload = {
-          query: await buildQuery(next),
-          top_k: next.topK,
-          generate_asset_url: true,
-          filters: parseJsonObject(next.metadataFilter, i18n.t('query.metadataFilters')),
-        };
-        if (overrides) setForm(next);
-        const response = await searchCollection(collectionId, payload);
-        setResults(response.retrievals ?? []);
-        onSuccess?.();
-      } catch (err) {
-        onError((err as Error).message);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [form, onError, onSuccess],
-  );
-
-  return { form, patch, reset, results, busy, run, clearResults, setResults };
 }

@@ -4,7 +4,13 @@ import type { Feedback, FeedbackMap } from '@/types';
 export function useFeedback() {
   const [feedback, setFeedback] = useState<FeedbackMap>({});
 
-  const setFeedbackFor = useCallback(
+  const labelled = Object.fromEntries(
+    Object.entries(feedback).filter(
+      (entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
+    ),
+  );
+
+  const patchFeedback = useCallback(
     (id: string, value: Feedback) =>
       setFeedback((prev) => {
         if (value === undefined) {
@@ -17,13 +23,7 @@ export function useFeedback() {
     [],
   );
 
-  const clear = useCallback(() => setFeedback({}), []);
+  const clearFeedback = useCallback(() => setFeedback({}), []);
 
-  const labelled = Object.fromEntries(
-    Object.entries(feedback).filter(
-      (entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
-    ),
-  );
-
-  return { feedback, setFeedbackFor, labelled, clear };
+  return { feedback, labelled, patchFeedback, clearFeedback };
 }

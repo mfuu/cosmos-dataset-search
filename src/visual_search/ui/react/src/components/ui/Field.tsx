@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Info } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip';
+import { cn } from '@/utils/cn';
+import { Tooltip, TooltipContent, TooltipTrigger } from './Tooltip';
 
 export const Input = React.forwardRef<
   HTMLInputElement,
@@ -51,14 +51,12 @@ export function Field({
       <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
         <label className="flex items-center gap-1.5">{label}</label>
         {hint && (
-          <TooltipProvider delayDuration={150}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Info className="h-3.5 w-3.5 text-muted" />
-              </TooltipTrigger>
-              <TooltipContent>{hint}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Info className="h-3.5 w-3.5 text-muted" />
+            </TooltipTrigger>
+            <TooltipContent>{hint}</TooltipContent>
+          </Tooltip>
         )}
       </div>
       {children}

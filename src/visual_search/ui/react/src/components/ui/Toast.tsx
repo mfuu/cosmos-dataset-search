@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as ToastPrimitive from '@radix-ui/react-toast';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { cn } from '@/utils/cn';
 
 export const ToastProvider = ToastPrimitive.Provider;
 export const Toast = ToastPrimitive.Root;
